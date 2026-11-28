@@ -31,9 +31,10 @@
   under `genesis_build.finalization_required`; once `genesis_build.status` is no
   longer `draft-rehearsal`, the validator requires the pin.
 - The draft mainnet uses `local_build` and pins the unmodified CometBFT 0.40.0
-  source commit and archive checksum in its build recipe. Finalization must
-  refresh the component and build inputs and pin the integrated registry image
-  by digest. The validator requires a registry image once the draft status is
+  source commit and archive checksum used for that rehearsal. Its build record
+  omits `cometbft_abci_flush_patch_sha256`. The current stack recipe also pins
+  the 2 ms ABCI socket patch in that field. Select and rehearse the exact
+  recipe and pin its integrated registry image by digest before finalization. The validator requires a registry image once the draft status is
   removed.
 - A release recipe cannot name its own containing Git commit. A metadata-only
   follow-up can pin the preceding source commit after proving its contract and

@@ -630,6 +630,14 @@ def _validate_comet_release(
         raise SystemExit(
             f"canonical {network} must embed node release provenance in {manifest_path}"
         )
+    # A reader from before the patch schema can silently normalize this input away.
+    raw_release = json.loads(manifest_path.read_text())["node_release_manifest"]
+    field = "cometbft_abci_flush_patch_sha256"
+    missing = object()
+    if raw_release["build"].get(field, missing) != release["build"].get(field, missing):
+        raise SystemExit(
+            f"network manifest reader did not preserve the ABCI flush patch pin in {manifest_path}"
+        )
     if any(
         release["build"].get(key) != value
         for key, value in CANONICAL_COMET_RELEASE.items()
