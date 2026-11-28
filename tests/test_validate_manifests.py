@@ -204,6 +204,31 @@ def test_unreleased_network_recipes_do_not_claim_registry_image_provenance(netwo
     }
     for key, value in expected.items():
         assert manifest["node_release_manifest"]["build"][key] == value
+    assert "cometbft_abci_flush_patch_sha256" not in manifest["node_release_manifest"]["build"]
+
+
+def test_canonical_validation_preserves_a_patched_operator_recipe(tmp_path):
+    source = ROOT / "networks" / "mainnet" / "manifest.json"
+    release = json.loads(source.read_text())["node_release_manifest"]
+    field = "cometbft_abci_flush_patch_sha256"
+    digest = "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
+    release["build"][field] = digest
+    path, normalized = _canonical(tmp_path, "mainnet", node_release_manifest=release)
+
+    validate_manifests.CANONICAL_NETWORK_RULES["mainnet"](path, normalized)
+    assert normalized["node_release_manifest"]["build"][field] == digest
+
+
+def test_canonical_validation_detects_a_reader_that_drops_the_patch_pin(tmp_path):
+    path, normalized = _canonical(tmp_path, "mainnet")
+    raw = json.loads(path.read_text())
+    raw["node_release_manifest"]["build"]["cometbft_abci_flush_patch_sha256"] = (
+        "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
+    )
+    path.write_text(json.dumps(raw))
+
+    with pytest.raises(SystemExit, match="patch pin"):
+        validate_manifests.CANONICAL_NETWORK_RULES["mainnet"](path, normalized)
 
 
 @pytest.mark.parametrize("network", ["mainnet"])
