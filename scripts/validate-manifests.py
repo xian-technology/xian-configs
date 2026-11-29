@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from fractions import Fraction
@@ -13,7 +12,7 @@ from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.numeric_wire import decode_wire_numbers
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-ACTIVE_BUNDLE_NAMES = ("local", "mainnet")
+ACTIVE_BUNDLE_NAMES = ("local", "local-matrict", "mainnet")
 REQUIRED_VALIDATORS_CONSTRUCTOR_ARGS = (
     "genesis_nodes",
     "genesis_registration_fee",
@@ -59,11 +58,6 @@ CANONICAL_COMET_RELEASE = {
 RELEASE_FINALIZATION_ITEM = (
     "refresh node_release_manifest and image pins from the stable release train"
 )
-SUPPORTED_PRIVACY_ARTIFACT_KINDS = {
-    "shielded_note",
-    "shielded_command",
-    "shielded_relay",
-}
 REQUIRED_GOVERNANCE_CONSTRUCTOR_ARGS = (
     "membership_contract_name",
     "approval_threshold_numerator",
@@ -424,114 +418,6 @@ def validate_contract_bundles() -> None:
         print(f"validated {bundle_path.relative_to(REPO_ROOT)}")
 
 
-def _sha256_text(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def validate_privacy_artifact_catalog(
-    *,
-    manifest_path: Path,
-    manifest: dict,
-) -> None:
-    catalog_ref = manifest.get("privacy_artifact_catalog")
-    if not isinstance(catalog_ref, dict):
-        raise SystemExit(
-            "canonical network manifests must define privacy_artifact_catalog in "
-            f"{manifest_path}"
-        )
-
-    catalog_path = (manifest_path.parent / catalog_ref["path"]).resolve()
-    if not catalog_path.exists():
-        raise SystemExit(
-            f"privacy artifact catalog path does not exist for {manifest_path}: "
-            f"{catalog_path}"
-        )
-    expected_sha256 = catalog_ref["sha256"]
-    observed_sha256 = _sha256_text(catalog_path)
-    if observed_sha256 != expected_sha256:
-        raise SystemExit(
-            f"privacy artifact catalog sha256 mismatch for {catalog_path}; "
-            f"expected {expected_sha256}, observed {observed_sha256}"
-        )
-
-    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-    if payload.get("schema_version") != 1:
-        raise SystemExit(
-            f"privacy artifact catalog schema_version must be 1 in {catalog_path}"
-        )
-    if payload.get("network") != manifest["name"]:
-        raise SystemExit(
-            f"privacy artifact catalog network must match manifest name in {catalog_path}"
-        )
-    bundle_policy = payload.get("bundle_policy")
-    if not isinstance(bundle_policy, dict):
-        raise SystemExit(
-            f"privacy artifact catalog must define bundle_policy in {catalog_path}"
-        )
-    approved_setup_modes = bundle_policy.get("approved_setup_modes")
-    if not isinstance(approved_setup_modes, list) or not approved_setup_modes:
-        raise SystemExit(
-            f"privacy artifact catalog must define non-empty approved_setup_modes in {catalog_path}"
-        )
-    if any(not isinstance(item, str) or not item for item in approved_setup_modes):
-        raise SystemExit(
-            f"privacy artifact catalog approved_setup_modes must contain non-empty strings in {catalog_path}"
-        )
-    if not isinstance(bundle_policy.get("allow_single_party"), bool):
-        raise SystemExit(
-            f"privacy artifact catalog allow_single_party must be boolean in {catalog_path}"
-        )
-    artifacts = payload.get("artifacts")
-    if not isinstance(artifacts, list):
-        raise SystemExit(
-            f"privacy artifact catalog artifacts must be a list in {catalog_path}"
-        )
-    for index, artifact in enumerate(artifacts):
-        if not isinstance(artifact, dict):
-            raise SystemExit(
-                f"privacy artifact entry {index} must be an object in {catalog_path}"
-            )
-        if artifact.get("kind") not in SUPPORTED_PRIVACY_ARTIFACT_KINDS:
-            raise SystemExit(
-                f"privacy artifact entry {index} has unsupported kind in {catalog_path}"
-            )
-        registry_manifest_path = artifact.get("registry_manifest_path")
-        if not isinstance(registry_manifest_path, str) or not registry_manifest_path:
-            raise SystemExit(
-                f"privacy artifact entry {index} must define registry_manifest_path in {catalog_path}"
-            )
-        registry_manifest = (catalog_path.parent / registry_manifest_path).resolve()
-        if not registry_manifest.exists():
-            raise SystemExit(
-                f"privacy artifact registry manifest does not exist: {registry_manifest}"
-            )
-        artifact_sha256 = artifact.get("sha256")
-        if (
-            not isinstance(artifact_sha256, str)
-            or len(artifact_sha256) != 64
-            or any(ch not in "0123456789abcdef" for ch in artifact_sha256)
-        ):
-            raise SystemExit(
-                f"privacy artifact entry {index} must define a lowercase sha256 in {catalog_path}"
-            )
-        observed_artifact_sha256 = _sha256_text(registry_manifest)
-        if observed_artifact_sha256 != artifact_sha256:
-            raise SystemExit(
-                f"privacy artifact registry manifest sha256 mismatch for "
-                f"{registry_manifest}; expected {artifact_sha256}, observed "
-                f"{observed_artifact_sha256}"
-            )
-        registry_payload = json.loads(registry_manifest.read_text(encoding="utf-8"))
-        if not isinstance(registry_payload.get("registry_entries"), list):
-            raise SystemExit(
-                f"privacy artifact registry manifest must expose registry_entries in {registry_manifest}"
-            )
-        if registry_payload.get("contract_name") != artifact.get("contract_name"):
-            raise SystemExit(
-                f"privacy artifact contract_name mismatch between catalog and registry manifest in {registry_manifest}"
-            )
-
-
 def validate_pinned_fee_policy(manifest_path: Path, manifest: dict) -> None:
     """Hard chi caps are a network decision: the manifest pins them canonically."""
     pinned = json.loads(manifest_path.read_text()).get("fee_policy")
@@ -673,28 +559,6 @@ def _validate_runtime_release(
         _validate_registry_release(manifest_path, manifest, network=network)
 
 
-def _validate_mainnet_privacy_catalog(manifest_path: Path, manifest: dict) -> None:
-    catalog_ref = manifest["privacy_artifact_catalog"]
-    catalog_path = (manifest_path.parent / catalog_ref["path"]).resolve()
-    catalog_payload = json.loads(catalog_path.read_text(encoding="utf-8"))
-    bundle_policy = catalog_payload.get("bundle_policy") or {}
-    if bundle_policy.get("approved_setup_modes") != ["ceremony-import"]:
-        raise SystemExit(
-            "canonical mainnet privacy catalog must only approve "
-            f"ceremony-import setup mode in {catalog_path}"
-        )
-    if bundle_policy.get("allow_single_party") is not False:
-        raise SystemExit(
-            "canonical mainnet privacy catalog must reject single-party "
-            f"setup artifacts in {catalog_path}"
-        )
-    if catalog_payload.get("artifacts") != []:
-        raise SystemExit(
-            "canonical mainnet privacy catalog must stay empty until "
-            f"ceremony-derived artifacts are approved in {catalog_path}"
-        )
-
-
 def validate_canonical_mainnet(manifest_path: Path, manifest: dict) -> None:
     if manifest["chain_id"] != CANONICAL_MAINNET_CHAIN_ID:
         raise SystemExit(
@@ -702,12 +566,7 @@ def validate_canonical_mainnet(manifest_path: Path, manifest: dict) -> None:
         )
     _validate_bundle_genesis(manifest_path, manifest, network="mainnet")
     validate_mainnet_genesis_pin(manifest_path, manifest)
-    if manifest.get("runtime_features") != {"zk": True}:
-        raise SystemExit(
-            f"canonical mainnet must explicitly enable the zk runtime feature in {manifest_path}"
-        )
     _validate_runtime_release(manifest_path, manifest, network="mainnet")
-    _validate_mainnet_privacy_catalog(manifest_path, manifest)
 
 
 CANONICAL_NETWORK_RULES = {
@@ -724,15 +583,10 @@ def validate_network_manifests() -> None:
         manifest = read_network_manifest(manifest_path)
         validate_pinned_fee_policy(manifest_path, manifest)
         validate_pinned_genesis(manifest_path, manifest)
-        validate_privacy_artifact_catalog(
-            manifest_path=manifest_path,
-            manifest=manifest,
-        )
-        for key in ("shielded_history_policy", "privacy_submission_policy"):
-            if not isinstance(manifest.get(key), dict):
-                raise SystemExit(
-                    f"canonical network manifests must define {key} in {manifest_path}"
-                )
+        if manifest.get("runtime_features") != {"zk": False}:
+            raise SystemExit(f"default network must disable private pools in {manifest_path}")
+        if manifest.get("privacy_artifact_catalog") or manifest.get("shielded_relayers"):
+            raise SystemExit(f"default network must omit legacy privacy catalogs and relayers in {manifest_path}")
         network_rules = CANONICAL_NETWORK_RULES.get(manifest["name"])
         if network_rules is not None:
             network_rules(manifest_path, manifest)

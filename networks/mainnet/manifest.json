@@ -3,26 +3,8 @@
   "name": "mainnet",
   "chain_id": "xian-mainnet-1",
   "node_image_mode": "local_build",
-  "shielded_relayers": [],
-  "privacy_artifact_catalog": {
-    "path": "./privacy/artifacts.json",
-    "sha256": "ce9dc5e1888d78c19f8292a83cfcdd92a8b121f8a01b544d592f1bc375341ad3"
-  },
-  "shielded_history_policy": {
-    "feed_version": 1,
-    "compatibility_commitment": "versioned",
-    "retention_class": "archive",
-    "bds_snapshot_support": true,
-    "operator_notice": "Mainnet operators must preserve encrypted shielded history and BDS snapshots as archival chain data."
-  },
-  "privacy_submission_policy": {
-    "disclosure_policy": "network_governed",
-    "shared_relayer_auth_required": true,
-    "hidden_sender_submission_mode": "relayer_optional",
-    "operator_notice": "Mainnet shared relayers must authenticate submitters and publish retention, logging, and abuse-response policy before accepting traffic."
-  },
   "runtime_features": {
-    "zk": true
+    "zk": false
   },
   "genesis": {
     "kind": "bundle",
@@ -41,7 +23,7 @@
       "replace the draft allocation with the accepted launch allocation",
       "publish the final bootstrap seed",
       "refresh node_release_manifest and image pins from the stable release train",
-      "pin approved ceremony-derived shielded artifacts or keep the catalog empty",
+      "rehearse strict account policy and both disabled legacy verification paths",
       "pin genesis_sha256 to the final genesis (sha256 of the config/genesis.json that xian node init installs; node init prints it) and publish it through a separate channel"
     ]
   },

@@ -101,13 +101,6 @@
       "constructor_args": {
         "membership_contract_name": "validators"
       }
-    },
-    {
-      "name": "zk_registry",
-      "owner": null,
-      "constructor_args": {
-        "owner": "governance"
-      }
     }
   ]
 }

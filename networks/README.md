@@ -46,16 +46,11 @@
   whose genesis sets the localnet's own validators and founder).
 - The canonical `mainnet` bundle is a draft rehearsal manifest for
   `xian-mainnet-1`. It derives genesis from `contracts_mainnet.json`, starts
-  from one bootstrap validator, enables the chain `zk` runtime feature, and must
-  have its allocation, seed, image pins, and release manifest refreshed before a
-  final launch tag.
-- Networks can also pin privacy-facing metadata here:
-  - `privacy_artifact_catalog`: a checksum-pinned catalog of approved shielded
-    registry manifests for that network
-  - `shielded_history_policy`: the network's compatibility and retention
-    commitment for `shielded_wallet_history`
-  - `privacy_submission_policy`: operator-facing policy for relayer auth and
-    hidden-sender submission posture
+  from one bootstrap validator and disables private pools. Finalization requires
+  accepted allocations, seeds, image pins and release inputs.
+- The `local-matrict` genesis bundle adds the experimental native private pool
+  to a new strict local test network. It requires explicit genesis inputs.
+  [Local pool setup](../docs/PRIVACY_NETWORK_PACKAGING.md)
 
 ```mermaid
 flowchart LR
@@ -63,7 +58,6 @@ flowchart LR
   Bundle["Contract bundle"] --> Genesis
   Manifest --> P2P["P2P seeds and snapshots"]
   Manifest --> Runtime["Runtime image provenance"]
-  Manifest --> Privacy["Privacy-facing metadata"]
   CLI["xian-cli"] --> Manifest
   Deploy["xian-deploy and xian-stack"] --> Manifest
 ```

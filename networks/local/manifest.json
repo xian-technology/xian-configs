@@ -3,38 +3,6 @@
   "name": "local",
   "chain_id": "xian-local-1",
   "node_image_mode": "local_build",
-  "shielded_relayers": [
-    {
-      "id": "local-stack",
-      "base_url": "http://127.0.0.1:38180",
-      "auth_scheme": "none",
-      "public_info": true,
-      "public_quote": true,
-      "public_job_lookup": true,
-      "priority": 10,
-      "submission_kinds": [
-        "shielded_note_relay_transfer",
-        "shielded_command"
-      ]
-    }
-  ],
-  "privacy_artifact_catalog": {
-    "path": "./privacy/artifacts.json",
-    "sha256": "1c7591f7e6215da644bb476e380541e62d8d2c94316e27a0770103a61ae6aded"
-  },
-  "shielded_history_policy": {
-    "feed_version": 1,
-    "compatibility_commitment": "best_effort",
-    "retention_class": "operator_defined",
-    "bds_snapshot_support": true,
-    "operator_notice": "Local networks may prune or reset indexed shielded history at any time; operators should treat the feed as a development surface."
-  },
-  "privacy_submission_policy": {
-    "disclosure_policy": "user_controlled",
-    "shared_relayer_auth_required": false,
-    "hidden_sender_submission_mode": "relayer_optional",
-    "operator_notice": "The bundled local relayer is for development convenience and should not be treated as a privacy trust boundary."
-  },
   "genesis": {
     "kind": "bundle",
     "bundle": "local",
@@ -51,5 +19,8 @@
     "persistent_peers": []
   },
   "block_policy_mode": "on_demand",
-  "block_policy_interval": "0s"
+  "block_policy_interval": "0s",
+  "runtime_features": {
+    "zk": false
+  }
 }

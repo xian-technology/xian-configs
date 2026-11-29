@@ -155,11 +155,6 @@ def test_canonical_networks_pass_their_rules(network):
         ("mainnet", {"chain_id": "xian-mainnet-2"}, "chain_id must be xian-mainnet-1"),
         (
             "mainnet",
-            {"runtime_features": {"zk": False}},
-            "enable the zk runtime feature",
-        ),
-        (
-            "mainnet",
             {"genesis": {"kind": "bundle", "bundle": "local", "genesis_time": "x"}},
             "derive genesis from the mainnet bundle",
         ),

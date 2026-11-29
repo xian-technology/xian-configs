@@ -1,80 +1,18 @@
-# Privacy Network Packaging
+# Local private-payment bootstrap
 
-This note defines the config-repo side of the current privacy artifact
-packaging surface.
+The ordinary `local` and draft `mainnet` bundles disable private pools. They deploy neither a proof registry nor a private-payment contract. A launch rehearsal with real assets requires a separate review and decision.
 
-## Goal
+For a **fresh local experiment**, give `xian.genesis_builder.build_local_network_genesis` the following inputs in addition to the normal funded account records, consensus keys, fee policy and genesis time.
 
-When a network enables shielded assets, operators need one canonical place to
-find:
+| Genesis input | Value |
+| --- | --- |
+| `network` | `local-matrict` |
+| `contracts_dir` | This repository's `contracts` directory |
+| `runtime_features` | `{"zk": false, "matrict": true}` |
+| `matrict_pool_id` | 32 fresh random bytes encoded as 64 lowercase hex characters. Generate once per independent network and distribute the same value to its validators. |
+| `account_policy` | Strict version 2 with an explicitly chosen `transition_chi` |
+| `account_records`, `validators` | Records for all funded accounts and authorities, and dedicated ML-DSA-65 validator keys |
 
-- approved registry manifests
-- the network's retention and compatibility commitment for
-  `shielded_wallet_history`
-- the relayer/disclosure posture the network expects operators to follow
+Pin the chain ID, pool ID, source revisions and resulting genesis hash together. The `local-matrict` bundle adds only `con_native_shielded_pool` to the ordinary local bundle. It admits native XIAN in units of 0.00000001 XIAN after the depositor approves the pool. No account credentials, public endpoints or funded production identities are provided by this bundle. Use the wallet and node versions that implement its exact record and verifier.
 
-That packaging belongs in `xian-configs`, not in ad hoc deployment notes.
-
-## Network Manifest Fields
-
-Canonical network manifests can now expose:
-
-- `privacy_artifact_catalog`
-  - checksum-pinned pointer to the catalog file under that network directory
-- `shielded_history_policy`
-  - the current feed version
-  - the compatibility commitment (`best_effort` or `versioned`)
-  - the retention class (`operator_defined` or `archive`)
-  - whether BDS snapshot support is part of the expected operator path
-- `privacy_submission_policy`
-  - the disclosure posture
-  - whether shared relayers require auth
-  - the expected hidden-sender submission mode
-
-## Artifact Catalog
-
-Each canonical network now has:
-
-```text
-networks/<name>/privacy/artifacts.json
-```
-
-That catalog is the approved home for shielded registry manifests.
-
-Current behavior:
-
-- the catalogs are present for `local` and `mainnet`
-- they currently carry policy and bundle-admission posture
-- they do not yet publish approved shielded registry manifests by default
-
-This is intentional. The packaging surface now exists even though no canonical
-public-network privacy artifacts are approved yet.
-
-## Bundle Policy
-
-The catalog also pins the bundle-admission posture for that network:
-
-- `approved_setup_modes`
-- `allow_single_party`
-
-That keeps the "what kinds of proving material are acceptable here?" decision
-inside the canonical network config instead of burying it in release notes.
-
-## Validation
-
-`scripts/validate-manifests.py` now enforces that:
-
-- every canonical network manifest has a `privacy_artifact_catalog`
-- the referenced catalog file exists
-- the catalog SHA256 matches the manifest
-- catalog schema and bundle-policy fields are valid
-- any future artifact entries point at existing registry manifests with matching
-  SHA256 values
-
-## What This Does Not Do
-
-This packaging surface does not itself approve any public privacy deployment.
-It provides the canonical place and validation rules for that approval to live
-later.
-
-For mainnet-specific ceremony gates, see `MAINNET_ZK_CEREMONY.md`.
+Existing networks replay under their original genesis, configuration and execution revision. Legacy proof approvals and ciphertext do not transfer value into this pool. [Historical configuration, catalogs and source](https://github.com/xian-technology/xian-configs/tree/a97bd47b612e924f5894b225de2370c4765129b1)

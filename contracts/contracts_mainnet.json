@@ -119,13 +119,6 @@
         "emergency_threshold_denominator": 1,
         "emergency_patch_delay_blocks": 5
       }
-    },
-    {
-      "name": "zk_registry",
-      "owner": null,
-      "constructor_args": {
-        "owner": "governance"
-      }
     }
   ]
 }

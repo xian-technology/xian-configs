@@ -33,8 +33,7 @@
   services bind to loopback on the host unless an operator explicitly opts in
   to public exposure. Five-second periodic blocks keep contract time advancing
   during idle interactive sessions.
-- Product- or credential-dependent sidecars such as IntentKit, DEX automation,
-  and the shielded relayer remain explicit profile choices.
+- Product- or credential-dependent sidecars such as IntentKit and DEX automation remain explicit profile choices.
 - `advanced` holds low-level runtime overrides; the starter templates set
   none. `advanced.metrics.host` and `.port` are the host-side address and
   port the stack publishes application metrics on (default `127.0.0.1:9108`);

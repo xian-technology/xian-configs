@@ -6,8 +6,9 @@
 ## Notes
 - Treat these as committed shared fixtures, not ad hoc local experiments.
 - Contract changes here affect multiple repos that consume canonical network assets.
-- The active genesis bundle set is `contracts_local.json`, `contracts_devnet.json`,
-  `contracts_testnet.json`, and `contracts_mainnet.json`.
+- The standard bundles are `contracts_local.json` and `contracts_mainnet.json`.
+  `contracts_local-matrict.json` adds the native private-payment contract for a
+  fresh opt-in local network. [Local pool setup](../docs/PRIVACY_NETWORK_PACKAGING.md)
 - Every bundle deploys immutable `time_checkpoints` with protocol version 1.
   Consumers request the current positive VM height before accepting custody,
   then read its immutable successor timestamp. Only the reserved Node keeper

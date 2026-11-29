@@ -112,6 +112,5 @@ staged VM profiles, and exercise system contract authorization.
 - [docs/README.md](docs/README.md) — index of internal docs
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — major components and dependency direction
 - [docs/BACKLOG.md](docs/BACKLOG.md) — open work and follow-ups
-- [docs/PRIVACY_NETWORK_PACKAGING.md](docs/PRIVACY_NETWORK_PACKAGING.md) — packaging conventions for privacy-enabled networks
-- [docs/MAINNET_ZK_CEREMONY.md](docs/MAINNET_ZK_CEREMONY.md) — mainnet ceremony gates for shielded proving artifacts
+- [docs/PRIVACY_NETWORK_PACKAGING.md](docs/PRIVACY_NETWORK_PACKAGING.md) — local-only native private payment bundle and archival replay
 - [docs/VALIDATOR_DELEGATION.md](docs/VALIDATOR_DELEGATION.md) — validator delegation manifest model
