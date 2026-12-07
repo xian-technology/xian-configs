@@ -139,6 +139,14 @@ def test_canonical_networks_pass_their_rules(network):
     )
 
 
+def test_canonical_manifest_name_matches_its_network_directory(tmp_path, monkeypatch):
+    _canonical(tmp_path / "networks", "mainnet", name="mainnet-rehearsal")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+
+    with pytest.raises(SystemExit, match="manifest name must match its network directory"):
+        validate_manifests.validate_network_manifests()
+
+
 @pytest.mark.parametrize(
     ("network", "changes", "message"),
     [

@@ -10,6 +10,8 @@
 
 ## Notes
 - Keep bundle-owned data here, not in `xian-abci` or `xian-cli`.
+- Set each manifest's `name` to its network directory name. CLI resolution
+  uses the directory name to locate canonical manifests.
 - Bundle genesis is rendered from the matching contract bundle under
   `contracts/contracts_<bundle>.json`.
 - Validator policy for active bundles is pinned explicitly in those bundles so

@@ -577,13 +577,16 @@ def validate_network_manifests() -> None:
 
     for manifest_path in manifest_paths:
         manifest = read_network_manifest(manifest_path)
+        network = manifest_path.parent.name
+        if manifest["name"] != network:
+            raise SystemExit(f"manifest name must match its network directory in {manifest_path}")
         validate_pinned_fee_policy(manifest_path, manifest)
         validate_pinned_genesis(manifest_path, manifest)
         if manifest.get("runtime_features") != {"zk": False}:
             raise SystemExit(f"default network must disable private pools in {manifest_path}")
         if manifest.get("privacy_artifact_catalog") or manifest.get("shielded_relayers"):
             raise SystemExit(f"default network must omit legacy privacy catalogs and relayers in {manifest_path}")
-        network_rules = CANONICAL_NETWORK_RULES.get(manifest["name"])
+        network_rules = CANONICAL_NETWORK_RULES.get(network)
         if network_rules is not None:
             network_rules(manifest_path, manifest)
         print(f"validated {manifest_path.relative_to(REPO_ROOT)}")
