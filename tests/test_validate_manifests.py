@@ -311,3 +311,101 @@ def test_canonical_validator_bundle_requires_its_coordinator_before_membership(m
         validate_manifests.validate_validator_coordinator(
             contracts, bundle_path=Path("local.json")
         )
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"genesis_powers": {"validator": True}}, "genesis_powers must be positive integers"),
+        ({"genesis_powers": {"validator": 0}}, "genesis_powers must be positive integers"),
+        (
+            {"genesis_reward_keys": {"validator": ""}},
+            "genesis_reward_keys values must be non-empty strings",
+        ),
+    ],
+)
+def test_canonical_genesis_key_maps_reject_invalid_values(changes, message):
+    constructor_args = {
+        "genesis_powers": {"validator": 1},
+        "genesis_reward_keys": {"validator": "validator"},
+    } | changes
+
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_explicit_genesis_key_maps(
+            label="canonical mainnet",
+            constructor_args=constructor_args,
+            genesis_nodes=["validator"],
+            bundle_path=Path("mainnet.json"),
+        )
+
+
+@pytest.mark.parametrize("value", [True, 0])
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [
+        ("approval_threshold_numerator", "approval threshold"),
+        ("approval_threshold_denominator", "approval threshold"),
+        ("emergency_threshold_numerator", "emergency threshold"),
+        ("emergency_threshold_denominator", "emergency threshold"),
+        ("proposal_expiry_days", "proposal_expiry_days must be a positive integer"),
+        ("min_patch_delay_blocks", "min_patch_delay_blocks must be a positive integer"),
+        (
+            "emergency_patch_delay_blocks",
+            "emergency_patch_delay_blocks must be a positive integer",
+        ),
+    ],
+)
+def test_canonical_governance_numeric_parameters_must_be_positive_integers(key, message, value):
+    bundle_path = ROOT / "contracts" / "contracts_mainnet.json"
+    contracts = json.loads(bundle_path.read_text())["contracts"]
+    governance = validate_manifests.find_contract(
+        contracts, "governance", bundle_path=bundle_path
+    )
+    governance["constructor_args"][key] = value
+
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_governance_config(
+            label="canonical mainnet", contracts=contracts, bundle_path=bundle_path
+        )
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("activation_delay_epochs", True), ("manual_override_enabled", 1)]
+)
+def test_canonical_validator_policy_checks_the_json_type(tmp_path, monkeypatch, key, value):
+    contracts_dir = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    bundle_path = contracts_dir / "contracts_mainnet.json"
+    bundle = json.loads(bundle_path.read_text())
+    validators = validate_manifests.find_contract(
+        bundle["contracts"], "validators", bundle_path=bundle_path
+    )
+    validators["constructor_args"][key] = value
+    bundle_path.write_text(json.dumps(bundle))
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+
+    with pytest.raises(SystemExit, match=f"validators {key} must be"):
+        validate_manifests.validate_contract_bundles()
+
+
+def test_canonical_policy_accepts_minimum_integer_power_and_durations():
+    bundle_path = ROOT / "contracts" / "contracts_mainnet.json"
+    contracts = json.loads(bundle_path.read_text())["contracts"]
+    validate_manifests.validate_explicit_genesis_key_maps(
+        label="canonical mainnet",
+        constructor_args={
+            "genesis_powers": {"validator": 1},
+            "genesis_reward_keys": {"validator": "validator"},
+        },
+        genesis_nodes=["validator"],
+        bundle_path=bundle_path,
+    )
+    governance = validate_manifests.find_contract(
+        contracts, "governance", bundle_path=bundle_path
+    )
+    governance["constructor_args"].update(
+        proposal_expiry_days=1, min_patch_delay_blocks=1, emergency_patch_delay_blocks=1
+    )
+
+    validate_manifests.validate_governance_config(
+        label="canonical mainnet", contracts=contracts, bundle_path=bundle_path
+    )

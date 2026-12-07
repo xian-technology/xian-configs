@@ -110,6 +110,10 @@ def load_mainnet_allocations() -> dict[str, str]:
         raise SystemExit(f"invalid mainnet allocation: {exc}") from exc
 
 
+def _is_positive_integer(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
 def validate_explicit_genesis_key_maps(
     *,
     label: str,
@@ -126,9 +130,7 @@ def validate_explicit_genesis_key_maps(
         raise SystemExit(
             f"{label} genesis_powers keys must match genesis_nodes exactly in {bundle_path}"
         )
-    if any(
-        not isinstance(power, int) or power <= 0 for power in genesis_powers.values()
-    ):
+    if any(not _is_positive_integer(power) for power in genesis_powers.values()):
         raise SystemExit(
             f"{label} genesis_powers must be positive integers in {bundle_path}"
         )
@@ -187,6 +189,14 @@ def validate_rewards_config(
         )
 
 
+def _is_positive_ratio(numerator: object, denominator: object) -> bool:
+    return (
+        type(numerator) is int
+        and type(denominator) is int
+        and 0 < numerator <= denominator
+    )
+
+
 def validate_governance_config(
     *,
     label: str,
@@ -215,35 +225,20 @@ def validate_governance_config(
         raise SystemExit(
             f"{label} governance membership_contract_name must be validators in {bundle_path}"
         )
-    if (
-        not isinstance(governance_args["approval_threshold_numerator"], int)
-        or not isinstance(governance_args["approval_threshold_denominator"], int)
-        or governance_args["approval_threshold_numerator"] <= 0
-        or governance_args["approval_threshold_denominator"] <= 0
-        or governance_args["approval_threshold_numerator"]
-        > governance_args["approval_threshold_denominator"]
-    ):
-        raise SystemExit(
-            f"{label} governance approval threshold must be a valid positive ratio in {bundle_path}"
-        )
-    if (
-        not isinstance(governance_args["emergency_threshold_numerator"], int)
-        or not isinstance(governance_args["emergency_threshold_denominator"], int)
-        or governance_args["emergency_threshold_numerator"] <= 0
-        or governance_args["emergency_threshold_denominator"] <= 0
-        or governance_args["emergency_threshold_numerator"]
-        > governance_args["emergency_threshold_denominator"]
-    ):
-        raise SystemExit(
-            f"{label} governance emergency threshold must be a valid positive ratio in {bundle_path}"
-        )
+    for level in ("approval", "emergency"):
+        numerator = governance_args[f"{level}_threshold_numerator"]
+        denominator = governance_args[f"{level}_threshold_denominator"]
+        if not _is_positive_ratio(numerator, denominator):
+            raise SystemExit(
+                f"{label} governance {level} threshold must be a valid positive ratio in {bundle_path}"
+            )
     for key in (
         "proposal_expiry_days",
         "min_patch_delay_blocks",
         "emergency_patch_delay_blocks",
     ):
         value = governance_args[key]
-        if not isinstance(value, int) or value <= 0:
+        if not _is_positive_integer(value):
             raise SystemExit(
                 f"{label} governance {key} must be a positive integer in {bundle_path}"
             )
@@ -405,7 +400,8 @@ def validate_contract_bundles() -> None:
                 "downtime_unjail_cooldown_hours": 24,
             }
             for key, expected_value in expected_validator_policy.items():
-                if constructor_args.get(key) != expected_value:
+                value = constructor_args.get(key)
+                if type(value) is not type(expected_value) or value != expected_value:
                     raise SystemExit(
                         f"canonical mainnet validators {key} must be "
                         f"{expected_value!r} in {bundle_path}"
