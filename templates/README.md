@@ -45,13 +45,9 @@
   profile.
 - Treat these files as reusable defaults, not as live network state.
 
-Fresh genesis is built by the selected node release and commits its execution
-policy. The fresh V2 genesis requires `xvm-execution-15`, `xvm-gas-7`,
-`xvm-2` bytecode, the `xian-set-1` codec and contract admission
-`xian-admission-4`. These templates do not override
-that consensus policy. Reusing a template does not migrate an earlier node
-database; retain its original runtime for historical replay and create fresh
-local state for the current revision.
+The selected node release builds fresh genesis and commits its execution
+policy. Retain the matching runtime for historical replay. To use a newer
+execution policy in local development, create fresh state with that runtime.
 
 ```mermaid
 flowchart LR
