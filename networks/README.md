@@ -36,7 +36,8 @@
   recipe. The recipe pins the component commits, build images and the native
   node's Cargo lock digest. Accept and rehearse the exact release, then pin its
   integrated registry image by digest before finalization. The validator
-  requires a registry image for a finalized manifest.
+  requires a registry image for a finalized manifest. The native node controls
+  Malachite block production.
 - A release recipe cannot name its own containing Git commit. A metadata-only
   follow-up can pin the preceding source commit after proving its contract and
   code trees are unchanged. The complete image build manifest is authoritative

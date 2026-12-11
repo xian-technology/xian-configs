@@ -34,8 +34,6 @@
     "seeds": [],
     "persistent_peers": []
   },
-  "block_policy_mode": "idle_interval",
-  "block_policy_interval": "5s",
   "node_release_manifest": {
     "schema_version": 2,
     "consensus": {

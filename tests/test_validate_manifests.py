@@ -189,6 +189,9 @@ def test_the_checked_in_network_manifests_pass(capsys):
 @pytest.mark.parametrize("network", ["mainnet"])
 def test_unreleased_network_recipes_do_not_claim_registry_image_provenance(network):
     path = ROOT / "networks" / network / "manifest.json"
+    raw = json.loads(path.read_text())
+    assert "block_policy_mode" not in raw
+    assert "block_policy_interval" not in raw
     manifest = read_network_manifest(path)
     assert manifest["genesis_build"]["status"] == "draft-rehearsal"
     assert manifest["node_image_mode"] == "local_build"
@@ -197,7 +200,7 @@ def test_unreleased_network_recipes_do_not_claim_registry_image_provenance(netwo
     assert release["schema_version"] == 2
     assert release["consensus"] == {"engine": "malachite"}
     assert release["images"] == {"integrated": "xian-node-malachite"}
-    assert release == json.loads(path.read_text())["node_release_manifest"]
+    assert release == raw["node_release_manifest"]
 
 
 def test_canonical_validation_detects_a_reader_that_drops_the_cargo_lock_pin(tmp_path):
