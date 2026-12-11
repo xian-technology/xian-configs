@@ -193,44 +193,18 @@ def test_unreleased_network_recipes_do_not_claim_registry_image_provenance(netwo
     assert manifest["genesis_build"]["status"] == "draft-rehearsal"
     assert manifest["node_image_mode"] == "local_build"
     assert manifest["node_integrated_image"] is None
-    assert manifest["node_release_manifest"]["images"] == {"integrated": "xian-node"}
-    expected = {
-        "cometbft_version": "0.40.0",
-        "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62",
-        "cometbft_source_url": (
-            "https://codeload.github.com/cometbft/cometbft/tar.gz/"
-            "0880b4d378f347ab16e54ec677ff50d803f37d62"
-        ),
-        "cometbft_source_sha256": (
-            "c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66"
-        ),
-    }
-    for key, value in expected.items():
-        assert manifest["node_release_manifest"]["build"][key] == value
-    assert "cometbft_abci_flush_patch_sha256" not in manifest["node_release_manifest"]["build"]
+    release = manifest["node_release_manifest"]
+    assert release["schema_version"] == 2
+    assert release["consensus"] == {"engine": "malachite"}
+    assert release["images"] == {"integrated": "xian-node-malachite"}
+    assert release == json.loads(path.read_text())["node_release_manifest"]
 
 
-def test_canonical_validation_preserves_a_patched_operator_recipe(tmp_path):
-    source = ROOT / "networks" / "mainnet" / "manifest.json"
-    release = json.loads(source.read_text())["node_release_manifest"]
-    field = "cometbft_abci_flush_patch_sha256"
-    digest = "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
-    release["build"][field] = digest
-    path, normalized = _canonical(tmp_path, "mainnet", node_release_manifest=release)
-
-    validate_manifests.CANONICAL_NETWORK_RULES["mainnet"](path, normalized)
-    assert normalized["node_release_manifest"]["build"][field] == digest
-
-
-def test_canonical_validation_detects_a_reader_that_drops_the_patch_pin(tmp_path):
+def test_canonical_validation_detects_a_reader_that_drops_the_cargo_lock_pin(tmp_path):
     path, normalized = _canonical(tmp_path, "mainnet")
-    raw = json.loads(path.read_text())
-    raw["node_release_manifest"]["build"]["cometbft_abci_flush_patch_sha256"] = (
-        "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
-    )
-    path.write_text(json.dumps(raw))
+    normalized["node_release_manifest"]["build"].pop("malachite_cargo_lock_sha256")
 
-    with pytest.raises(SystemExit, match="patch pin"):
+    with pytest.raises(SystemExit, match="did not preserve.*release recipe"):
         validate_manifests.CANONICAL_NETWORK_RULES["mainnet"](path, normalized)
 
 
@@ -263,23 +237,15 @@ def test_draft_release_finalization_cannot_omit_release_and_image_pins(
         validate_manifests.CANONICAL_NETWORK_RULES[network](path, draft)
 
 
-@pytest.mark.parametrize("network", ["mainnet"])
 @pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        ("cometbft_version", "0.39.3"),
-        ("cometbft_source_commit", "0" * 40),
-        ("cometbft_source_url", "https://example.invalid/cometbft.tar.gz"),
-        ("cometbft_source_sha256", "0" * 64),
-    ],
+    "identity",
+    [{"schema_version": 1}, {"consensus": {"engine": "cometbft"}}],
 )
-def test_canonical_networks_reject_a_mixed_comet_source_recipe(
-    tmp_path, network, key, value
-):
-    path, draft = _canonical(tmp_path, network)
-    draft["node_release_manifest"]["build"][key] = value
-    with pytest.raises(SystemExit, match="CometBFT 0.40.0 source recipe"):
-        validate_manifests.CANONICAL_NETWORK_RULES[network](path, draft)
+def test_canonical_mainnet_requires_malachite_release_provenance(tmp_path, identity):
+    path, draft = _canonical(tmp_path, "mainnet")
+    draft["node_release_manifest"].update(identity)
+    with pytest.raises(SystemExit, match="must pin a schema 2 Malachite release recipe"):
+        validate_manifests.CANONICAL_NETWORK_RULES["mainnet"](path, draft)
 
 
 @pytest.mark.parametrize("network", ["mainnet"])

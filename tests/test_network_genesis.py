@@ -88,8 +88,6 @@ def test_draft_operator_bundles_keep_local_build_intent_and_pin_rendered_genesis
             str(ROOT),
             "--output",
             str(output),
-            "--bootstrap-seed",
-            "fixture@127.0.0.1:26656",
         ]
     ) == 0
     result = json.loads(capsys.readouterr().out)
@@ -97,10 +95,8 @@ def test_draft_operator_bundles_keep_local_build_intent_and_pin_rendered_genesis
     assert bundled["node_image_mode"] == "local_build"
     assert bundled.get("node_integrated_image") is None
     assert bundled["genesis_build"]["status"] == "draft-rehearsal"
-    assert bundled["node_release_manifest"]["build"]["cometbft_version"] == "0.40.0"
-    assert bundled["node_release_manifest"]["build"]["cometbft_source_commit"] == (
-        "0880b4d378f347ab16e54ec677ff50d803f37d62"
-    )
+    source = json.loads((ROOT / "networks" / network / "manifest.json").read_text())
+    assert bundled["node_release_manifest"] == source["node_release_manifest"]
     assert bundled["genesis"] == {"kind": "source", "source": "./genesis.json"}
     genesis = output / "networks" / network / "genesis.json"
     from xian.node_setup import genesis_sha256

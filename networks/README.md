@@ -32,12 +32,11 @@
   unset. A draft `mainnet` must list pinning it
   under `genesis_build.finalization_required`; once `genesis_build.status` is no
   longer `draft-rehearsal`, the validator requires the pin.
-- The draft mainnet uses `local_build` and pins the unmodified CometBFT 0.40.0
-  source commit and archive checksum used for that rehearsal. Its build record
-  omits `cometbft_abci_flush_patch_sha256`. The current stack recipe also pins
-  the 2 ms ABCI socket patch in that field. Select and rehearse the exact
-  recipe and pin its integrated registry image by digest before finalization. The validator requires a registry image once the draft status is
-  removed.
+- The draft mainnet uses `local_build` and embeds the schema 2 Malachite build
+  recipe. The recipe pins the component commits, build images and the native
+  node's Cargo lock digest. Accept and rehearse the exact release, then pin its
+  integrated registry image by digest before finalization. The validator
+  requires a registry image for a finalized manifest.
 - A release recipe cannot name its own containing Git commit. A metadata-only
   follow-up can pin the preceding source commit after proving its contract and
   code trees are unchanged. The complete image build manifest is authoritative
@@ -46,10 +45,11 @@
 - The `local` bundle serves the single-node dev node and multi-node
   localnets (including the 5-validator end-to-end and protocol-safety runs,
   whose genesis sets the localnet's own validators and founder).
-- The canonical `mainnet` bundle is a draft rehearsal manifest for
-  `xian-mainnet-1`. It derives genesis from `contracts_mainnet.json`, starts
-  from one bootstrap validator and disables private pools. Finalization requires
-  accepted allocations, seeds, image pins and release inputs.
+- The `mainnet` draft for `xian-mainnet-1` derives genesis from
+  `contracts_mainnet.json`, uses one rehearsal validator and disables private
+  pools. Launch requires an approved validator roster and signing policy,
+  allocations and custody, bootstrap peers, signed release inputs and image
+  pins.
 - The `local-matrict` genesis bundle adds the experimental native private pool
   to a new strict local test network. It requires explicit genesis inputs.
   [Local pool setup](../docs/PRIVACY_NETWORK_PACKAGING.md)

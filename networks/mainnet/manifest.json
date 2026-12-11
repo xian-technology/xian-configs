@@ -21,7 +21,8 @@
     "allocation_source": "../../contracts/mainnet_allocations.json",
     "finalization_required": [
       "replace the draft allocation with the accepted launch allocation",
-      "publish the final bootstrap seed",
+      "approve the Malachite genesis validator roster and signing policy",
+      "publish the approved bootstrap peer addresses",
       "refresh node_release_manifest and image pins from the stable release train",
       "rehearse strict account policy and both disabled legacy verification paths",
       "pin genesis_sha256 to the final genesis (sha256 of the config/genesis.json that xian node init installs; node init prints it) and publish it through a separate channel"
@@ -36,28 +37,34 @@
   "block_policy_mode": "idle_interval",
   "block_policy_interval": "5s",
   "node_release_manifest": {
-    "schema_version": 1,
+    "schema_version": 2,
+    "consensus": {
+      "engine": "malachite"
+    },
     "components": {
       "xian-abci": {
         "repository": "xian-technology/xian-abci",
-        "ref": "620056eda8c97d5031baca75d92af045c855ce1c"
+        "ref": "c25341149b0c7993196ef904341e0b74561e0f23"
       },
       "xian-configs": {
         "repository": "xian-technology/xian-configs",
-        "ref": "e41c3dfb4f2853d7a99cf7f10eae1bc922bce51c"
+        "ref": "126479f25231ff8234a6791d08bd70f4e0d1db77"
       },
       "xian-contracting": {
         "repository": "xian-technology/xian-contracting",
-        "ref": "1534394452451267397286f8083b220dcfbb4717"
+        "ref": "f71358842672c9ef2f430ba16917cc4d13d44ba4"
       },
       "xian-py": {
         "repository": "xian-technology/xian-py",
-        "ref": "f1b4cbc0ac5efcad400aabf0e62b05cdbf14dc57"
+        "ref": "84fa4607ec785d3c39537d253e8d1fd015c04810"
+      },
+      "xian-js": {
+        "repository": "xian-technology/xian-js",
+        "ref": "88dfe1339a78fab018ab4aa85c1798e21c40edef"
       }
     },
     "build": {
       "python_image": "python:3.14-bookworm@sha256:14e2e26c7b793c42f94c7ad224bce007f0aa7cf47e2ff92bf1e62f58fadcf1d6",
-      "go_image": "golang:1.26.4-bookworm@sha256:b305420a68d0f229d91eb3b3ed9e519fcf2cf5461da4bef997bf927e8c0bfd2b",
       "rust_image": "rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea",
       "uv_image": "ghcr.io/astral-sh/uv:0.11.25@sha256:1e3808aa9023d0980e7c15b1fa7c1ac16ff35925780cf5c459858b2d693f01a9",
       "debian_snapshot": "20260515T000000Z",
@@ -66,17 +73,11 @@
       "packaging_version": "26.2",
       "wheel_version": "0.47.0",
       "maturin_version": "1.14.1",
-      "cometbft_version": "0.40.0",
-      "cometbft_source_url": "https://codeload.github.com/cometbft/cometbft/tar.gz/0880b4d378f347ab16e54ec677ff50d803f37d62",
-      "cometbft_source_sha256": "c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66",
-      "s6_overlay_version": "3.2.3.0",
-      "s6_overlay_noarch_sha256": "b720f9d9340efc8bb07528b9743813c836e4b02f8693d90241f047998b4c53cf",
-      "s6_overlay_x86_64_sha256": "a93f02882c6ed46b21e7adb5c0add86154f01236c93cd82c7d682722e8840563",
-      "s6_overlay_aarch64_sha256": "0952056ff913482163cc30e35b2e944b507ba1025d78f5becbb89367bf344581",
-      "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62"
+      "malachite_version": "0.1.0",
+      "malachite_cargo_lock_sha256": "1f46eb27a72bb45f064ddc147c09b7f80298eb54639d5af2779f20809488fb7f"
     },
     "images": {
-      "integrated": "xian-node"
+      "integrated": "xian-node-malachite"
     }
   }
 }

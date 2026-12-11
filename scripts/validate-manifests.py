@@ -44,17 +44,6 @@ CANONICAL_MAINNET_BOOTSTRAP_VALIDATOR = (
     "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
 )
 CANONICAL_MAINNET_MAX_VALIDATORS = 13
-CANONICAL_COMET_RELEASE = {
-    "cometbft_version": "0.40.0",
-    "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62",
-    "cometbft_source_url": (
-        "https://codeload.github.com/cometbft/cometbft/tar.gz/"
-        "0880b4d378f347ab16e54ec677ff50d803f37d62"
-    ),
-    "cometbft_source_sha256": (
-        "c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66"
-    ),
-}
 RELEASE_FINALIZATION_ITEM = (
     "refresh node_release_manifest and image pins from the stable release train"
 )
@@ -504,7 +493,7 @@ def _validate_registry_release(
         )
 
 
-def _validate_comet_release(
+def _validate_malachite_release(
     manifest_path: Path, manifest: dict, *, network: str
 ) -> None:
     release = manifest["node_release_manifest"]
@@ -512,21 +501,16 @@ def _validate_comet_release(
         raise SystemExit(
             f"canonical {network} must embed node release provenance in {manifest_path}"
         )
-    # A reader from before the patch schema can silently normalize this input away.
-    raw_release = json.loads(manifest_path.read_text())["node_release_manifest"]
-    field = "cometbft_abci_flush_patch_sha256"
-    missing = object()
-    if raw_release["build"].get(field, missing) != release["build"].get(field, missing):
+    if release.get("schema_version") != 2 or release.get("consensus") != {"engine": "malachite"}:
         raise SystemExit(
-            f"network manifest reader did not preserve the ABCI flush patch pin in {manifest_path}"
-        )
-    if any(
-        release["build"].get(key) != value
-        for key, value in CANONICAL_COMET_RELEASE.items()
-    ):
-        raise SystemExit(
-            f"canonical {network} must pin the CometBFT 0.40.0 source recipe "
+            f"canonical {network} must pin a schema 2 Malachite release recipe "
             f"in {manifest_path}"
+        )
+    # Operator bundles go through the CLI manifest reader. Verify all pins survive it.
+    raw_release = json.loads(manifest_path.read_text())["node_release_manifest"]
+    if raw_release != release:
+        raise SystemExit(
+            f"network manifest reader did not preserve the release recipe in {manifest_path}"
         )
 
 
@@ -548,7 +532,7 @@ def _validate_draft_release(
 def _validate_runtime_release(
     manifest_path: Path, manifest: dict, *, network: str
 ) -> None:
-    _validate_comet_release(manifest_path, manifest, network=network)
+    _validate_malachite_release(manifest_path, manifest, network=network)
     if (manifest.get("genesis_build") or {}).get("status") == "draft-rehearsal":
         _validate_draft_release(manifest_path, manifest, network=network)
     else:
