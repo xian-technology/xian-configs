@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from generate_token_factory_artifacts import verify_token_factory_artifacts
-from mainnet_allocations import load_allocation_balances
+from mainnet_allocations import ACCOUNT_KEY, load_allocation_balances
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.numeric_wire import decode_wire_numbers
 
@@ -413,6 +413,16 @@ def validate_pinned_fee_policy(manifest_path: Path, manifest: dict) -> None:
         )
 
 
+def validate_named_holders(genesis: dict) -> None:
+    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    for key, balance in state.items():
+        if not key.startswith("currency.balances:") or not balance:
+            continue
+        holder = key.removeprefix("currency.balances:")
+        if not ACCOUNT_KEY.fullmatch(holder) and not state.get(f"{holder}.__xian_ir_v1__"):
+            raise SystemExit(f"final mainnet funds undeployed contract {holder!r}")
+
+
 def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
     """A pinned genesis_sha256 must be the genesis the manifest's bundle builds today."""
     pinned = manifest["genesis_sha256"]
@@ -423,21 +433,23 @@ def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
         raise SystemExit(
             f"canonical manifests pin genesis_sha256 only for bundle genesis in {manifest_path}"
         )
-    built = genesis_sha256(
-        build_bundle_network_genesis(
-            chain_id=manifest["chain_id"],
-            network=genesis["bundle"],
-            contracts_dir=REPO_ROOT / "contracts",
-            genesis_time=genesis["genesis_time"],
-            runtime_features=manifest["runtime_features"],
-            fee_policy=manifest["fee_policy"],
-        )
+    rendered = build_bundle_network_genesis(
+        chain_id=manifest["chain_id"],
+        network=genesis["bundle"],
+        contracts_dir=REPO_ROOT / "contracts",
+        genesis_time=genesis["genesis_time"],
+        runtime_features=manifest["runtime_features"],
+        fee_policy=manifest["fee_policy"],
     )
+    built = genesis_sha256(rendered)
     if built != pinned:
         raise SystemExit(
             f"genesis_sha256 mismatch in {manifest_path}: pinned {pinned}, the "
             f"{genesis['bundle']} bundle builds {built}"
         )
+    build = manifest.get("genesis_build") or {}
+    if genesis["bundle"] == "mainnet" and build.get("status") != "draft-rehearsal":
+        validate_named_holders(rendered)
 
 
 def validate_mainnet_genesis_pin(manifest_path: Path, manifest: dict) -> None:

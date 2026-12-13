@@ -386,3 +386,23 @@ def test_canonical_policy_accepts_minimum_integer_power_and_durations():
     validate_manifests.validate_governance_config(
         label="canonical mainnet", contracts=contracts, bundle_path=bundle_path
     )
+
+
+def test_final_genesis_cannot_fund_an_undeployed_contract(tmp_path):
+    path, manifest = _canonical(tmp_path, "mainnet")
+    manifest["genesis_sha256"] = _built_genesis_sha256(manifest)
+    validate_manifests.validate_pinned_genesis(path, manifest)
+    manifest["genesis_build"]["status"] = "final"
+    with pytest.raises(SystemExit, match="undeployed.*team_lock"):
+        validate_manifests.validate_pinned_genesis(path, manifest)
+
+
+def test_deployed_treasury_account_and_zero_balance_are_valid_holders():
+    entries = [
+        {"key": "currency.metadata:total_supply", "value": 15},
+        {"key": "currency.balances:" + "ab" * 32, "value": 10},
+        {"key": "currency.balances:dao", "value": 5},
+        {"key": "dao.__xian_ir_v1__", "value": "{}"},
+        {"key": "currency.balances:empty", "value": 0},
+    ]
+    validate_manifests.validate_named_holders({"abci_genesis": {"genesis": entries}})

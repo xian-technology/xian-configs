@@ -165,3 +165,24 @@ def test_allocation_total_is_exact_independent_of_decimal_context():
         context.prec = 6
         assert sync.allocation_total(balances) == expected
         assert sync.allocation_total(dict(reversed(list(balances.items())))) == expected
+
+
+@pytest.mark.parametrize("version", [True, 1.0, "1"])
+def test_allocation_schema_version_must_be_an_integer(tmp_path, version):
+    path = _write(tmp_path, json.dumps({KEY: "1"}))
+    payload = json.loads(path.read_text())
+    payload["schema_version"] = version
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="schema_version"):
+        sync.load_allocation_balances(path)
+
+
+@pytest.mark.parametrize("inside_currency", [False, True])
+def test_extra_asset_balances_cannot_be_silently_discarded(tmp_path, inside_currency):
+    path = _write(tmp_path, json.dumps({KEY: "1"}))
+    payload = json.loads(path.read_text())
+    target = payload["currency"] if inside_currency else payload
+    target["usdc"] = {"balances": {KEY: "1.000001"}}
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="usdc"):
+        sync.load_allocation_balances(path)

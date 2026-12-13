@@ -77,7 +77,9 @@ def require_amount(account: str, amount: Any) -> str:
     return amount
 
 
-def _require_header(payload: dict[str, Any], path: Path) -> dict[str, Any]:
+def _require_header(payload: dict[str, Any], path: Path) -> None:
+    if not isinstance(payload, dict):
+        raise ValueError(f"allocation must be an object in {path}")
     expected = {
         "schema": SCHEMA,
         "schema_version": 1,
@@ -85,20 +87,31 @@ def _require_header(payload: dict[str, Any], path: Path) -> dict[str, Any]:
         "chain_id": CHAIN_ID,
     }
     for field, value in expected.items():
-        if payload.get(field) != value:
+        if type(payload.get(field)) is not type(value) or payload[field] != value:
             raise ValueError(f"allocation {field} must be {value!r} in {path}")
+    unknown = payload.keys() - expected.keys() - {"currency", "notes"}
+    if unknown:
+        raise ValueError(f"unsupported allocation fields {sorted(unknown)} in {path}")
+
+
+def _require_balances(payload: dict[str, Any], path: Path) -> dict[str, Any]:
     currency = payload.get("currency")
     balances = currency.get("balances") if isinstance(currency, dict) else None
     if not isinstance(balances, dict) or not balances:
         raise ValueError(
             f"allocation currency.balances must be a non-empty object in {path}"
         )
+    unknown = currency.keys() - {"balances"}
+    if unknown:
+        raise ValueError(f"unsupported currency fields {sorted(unknown)} in {path}")
     return balances
 
 
 def load_allocation_balances(path: Path) -> dict[str, str]:
     """The allocation balances by account, as the exact decimal text written."""
-    balances = _require_header(read_allocation_payload(path), path)
+    payload = read_allocation_payload(path)
+    _require_header(payload, path)
+    balances = _require_balances(payload, path)
     normalized = {
         require_account(account): require_amount(account, amount)
         for account, amount in balances.items()
