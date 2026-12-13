@@ -19,47 +19,48 @@ XSC001_TOKEN_SOURCE = (
     "rator = Variable()\nTransferEvent = LogEvent('Transfer', {'from': indexed(str), 'to': ind"
     "exed(str), 'amount': (int, decimal)})\nApproveEvent = LogEvent('Approve', {'from': indexe"
     "d(str), 'to': indexed(str), 'amount': (int, decimal)})\n\ndef require_account(account: str"
-    "):\n    assert account != '', 'Account must be non-empty.'\n    if len(account) != 64 or a"
-    'ccount == account.lower():\n        return\n    for character in account:\n        if chara'
-    "cter not in '0123456789abcdefABCDEF':\n            return\n    assert False, 'Hex account "
-    "must be a canonical lowercase 64-hex key.'\n\n@construct\ndef seed(token_name: str, token_s"
-    'ymbol: str, token_logo_url: str, token_logo_svg: str, token_website: str, initial_supply'
-    ': Any, initial_holder: str, operator_address: str):\n    assert isinstance(token_name, st'
-    "r) and token_name != '', 'token_name must be non-empty.'\n    assert isinstance(token_sym"
-    "bol, str) and token_symbol != '', 'token_symbol must be non-empty.'\n    assert isinstanc"
-    "e(token_logo_url, str), 'token_logo_url must be a string.'\n    assert isinstance(token_l"
-    "ogo_svg, str), 'token_logo_svg must be a string.'\n    assert isinstance(token_website, s"
-    "tr), 'token_website must be a string.'\n    assert isinstance(initial_supply, (int, decim"
-    "al)), 'initial_supply must be numeric.'\n    assert initial_supply >= 0, 'initial_supply "
-    "must be non-negative.'\n    assert initial_supply < 10 ** 61, 'initial_supply exceeds the"
-    " decimal range.'\n    assert isinstance(initial_holder, str) and initial_holder != '', 'i"
-    "nitial_holder must be non-empty.'\n    assert isinstance(operator_address, str) and opera"
-    "tor_address != '', 'operator_address must be non-empty.'\n    require_account(initial_hol"
-    'der)\n    require_account(operator_address)\n    balances[initial_holder] = initial_supply'
-    "\n    metadata['token_name'] = token_name\n    metadata['token_symbol'] = token_symbol\n   "
-    " metadata['token_logo_url'] = token_logo_url\n    metadata['token_logo_svg'] = token_logo"
-    "_svg\n    metadata['token_website'] = token_website\n    metadata['total_supply'] = initia"
-    'l_supply\n    operator.set(operator_address)\n\n@export\ndef change_metadata(key: str, value'
-    ": Any):\n    assert ctx.caller == operator.get(), 'Only operator can set metadata!'\n    a"
-    "ssert key != 'total_supply', 'total_supply is managed by the contract.'\n    metadata[key"
-    '] = value\n\n@export\ndef change_operator(new_operator: str):\n    assert ctx.caller == oper'
-    "ator.get(), 'Only operator can change operator!'\n    assert isinstance(new_operator, str"
-    ") and new_operator != '', 'new_operator must be non-empty.'\n    require_account(new_oper"
-    'ator)\n    operator.set(new_operator)\n\n@export\ndef operator_of():\n    return operator.get'
-    '()\n\n@export\ndef balance_of(address: str):\n    return balances[address]\n\n@export\ndef tran'
-    "sfer(amount: decimal, to: str):\n    require_account(to)\n    assert amount > 0, 'Cannot s"
-    "end negative balances!'\n    assert balances[ctx.caller] >= amount, 'Not enough coins to "
-    "send!'\n    balances[ctx.caller] -= amount\n    balances[to] += amount\n    TransferEvent({"
-    "'from': ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef approve(amount: decimal, t"
-    "o: str):\n    require_account(to)\n    assert amount >= 0, 'Cannot approve negative balanc"
-    "es!'\n    approvals[ctx.caller, to] = amount\n    ApproveEvent({'from': ctx.caller, 'to': "
-    "to, 'amount': amount})\n\n@export\ndef transfer_from(amount: decimal, to: str, main_account"
-    ": str):\n    require_account(to)\n    assert amount > 0, 'Cannot send negative balances!'\n"
-    "    assert approvals[main_account, ctx.caller] >= amount, f'Not enough coins approved to"
-    " send! You have {approvals[main_account, ctx.caller]} and are trying to spend {amount}'\n"
-    "    assert balances[main_account] >= amount, 'Not enough coins to send!'\n    approvals[m"
-    'ain_account, ctx.caller] -= amount\n    balances[main_account] -= amount\n    balances[to]'
-    " += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': amount})"
+    "):\n    assert account != '', 'Account must be non-empty.'\n    key = account.strip()\n    "
+    'if len(key) != 64 or account == key.lower():\n        return\n    for character in key:\n  '
+    "      if character not in '0123456789abcdefABCDEF':\n            return\n    assert False,"
+    " 'Hex account must be a canonical lowercase 64-hex key.'\n\n@construct\ndef seed(token_name"
+    ': str, token_symbol: str, token_logo_url: str, token_logo_svg: str, token_website: str, '
+    'initial_supply: Any, initial_holder: str, operator_address: str):\n    assert isinstance('
+    "token_name, str) and token_name != '', 'token_name must be non-empty.'\n    assert isinst"
+    "ance(token_symbol, str) and token_symbol != '', 'token_symbol must be non-empty.'\n    as"
+    "sert isinstance(token_logo_url, str), 'token_logo_url must be a string.'\n    assert isin"
+    "stance(token_logo_svg, str), 'token_logo_svg must be a string.'\n    assert isinstance(to"
+    "ken_website, str), 'token_website must be a string.'\n    assert isinstance(initial_suppl"
+    "y, (int, decimal)), 'initial_supply must be numeric.'\n    assert initial_supply >= 0, 'i"
+    "nitial_supply must be non-negative.'\n    assert initial_supply < 10 ** 61, 'initial_supp"
+    "ly exceeds the decimal range.'\n    assert isinstance(initial_holder, str) and initial_ho"
+    "lder != '', 'initial_holder must be non-empty.'\n    assert isinstance(operator_address, "
+    "str) and operator_address != '', 'operator_address must be non-empty.'\n    require_accou"
+    'nt(initial_holder)\n    require_account(operator_address)\n    balances[initial_holder] = '
+    "initial_supply\n    metadata['token_name'] = token_name\n    metadata['token_symbol'] = to"
+    "ken_symbol\n    metadata['token_logo_url'] = token_logo_url\n    metadata['token_logo_svg'"
+    "] = token_logo_svg\n    metadata['token_website'] = token_website\n    metadata['total_sup"
+    "ply'] = initial_supply\n    operator.set(operator_address)\n\n@export\ndef change_metadata(k"
+    "ey: str, value: Any):\n    assert ctx.caller == operator.get(), 'Only operator can set me"
+    "tadata!'\n    assert key != 'total_supply', 'total_supply is managed by the contract.'\n  "
+    '  metadata[key] = value\n\n@export\ndef change_operator(new_operator: str):\n    assert ctx.'
+    "caller == operator.get(), 'Only operator can change operator!'\n    assert isinstance(new"
+    "_operator, str) and new_operator != '', 'new_operator must be non-empty.'\n    require_ac"
+    'count(new_operator)\n    operator.set(new_operator)\n\n@export\ndef operator_of():\n    retur'
+    'n operator.get()\n\n@export\ndef balance_of(address: str):\n    return balances[address]\n\n@e'
+    'xport\ndef transfer(amount: decimal, to: str):\n    require_account(to)\n    assert amount '
+    "> 0, 'Cannot send negative balances!'\n    assert balances[ctx.caller] >= amount, 'Not en"
+    "ough coins to send!'\n    balances[ctx.caller] -= amount\n    balances[to] += amount\n    T"
+    "ransferEvent({'from': ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef approve(amou"
+    "nt: decimal, to: str):\n    require_account(to)\n    assert amount >= 0, 'Cannot approve n"
+    "egative balances!'\n    approvals[ctx.caller, to] = amount\n    ApproveEvent({'from': ctx."
+    "caller, 'to': to, 'amount': amount})\n\n@export\ndef transfer_from(amount: decimal, to: str"
+    ", main_account: str):\n    require_account(to)\n    assert amount > 0, 'Cannot send negati"
+    "ve balances!'\n    assert approvals[main_account, ctx.caller] >= amount, f'Not enough coi"
+    'ns approved to send! You have {approvals[main_account, ctx.caller]} and are trying to sp'
+    "end {amount}'\n    assert balances[main_account] >= amount, 'Not enough coins to send!'\n "
+    '   approvals[main_account, ctx.caller] -= amount\n    balances[main_account] -= amount\n  '
+    "  balances[to] += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': am"
+    'ount})'
 )
 # GENERATED TOKEN FACTORY ARTIFACTS END
 

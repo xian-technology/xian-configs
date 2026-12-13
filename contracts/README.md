@@ -27,11 +27,14 @@
   as a lowercase 64-hex account key or a system contract name (a `con_` name
   is refused: its first deployer would own the balance), with its balance as a
   plain decimal string (no sign or exponent, at most 30 fractional digits).
-  Anything else is refused, so every balance reaches genesis exactly as
-  written; the sync prints the holder count and total supply to check against
-  the source ledger.
+  Version 1 accepts only XIAN balances. Additional asset fields are rejected.
+  Compare the holder count and total supply from the sync with the source
+  ledger. For final mainnet, validation checks that every funded named
+  account has compiled code in the pinned genesis. Separately verify that
+  its spend policy works. The draft's `team_lock` has no such deployment.
 
-Native currency transfers reject mixed/uppercase 64-hex account spellings.
+Native currency and factory token transfers reject uppercase, mixed-case
+and whitespace-padded 64-hex account spellings.
 `currency.validate_account` also enforces the 511-byte storage-key boundary;
 validator reward keys and slash destinations use the same validation before
 they can affect payouts.
@@ -52,7 +55,9 @@ invitee can accept it, and a quorum can revoke it with `removeOwner`.
 Transaction execution counts approvals from current owners. The
 canonical network bundles omit this optional vault asset.
 
-State-patch votes must complete no later than the patch's activation height.
+State-patch proposals require the node's ID format
+(`[a-z0-9][a-z0-9_-]{2,127}`) and a lowercase 64-hex SHA-256 digest.
+Votes must complete no later than the patch's activation height.
 An approval in that block is available to the block's commit-boundary patch
 phase. After that height, members must submit a new proposal with a future
 activation height and matching patch bundle.

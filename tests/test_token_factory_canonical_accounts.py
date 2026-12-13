@@ -154,6 +154,15 @@ def test_factory_token_refuses_unspendable_hex_recipients_and_authority(
     assert token.operator_of() == "alice"
 
 
+@pytest.mark.parametrize("recipient", [" " + "b" * 64, "B" * 64 + "\t"])
+def test_factory_token_rejects_whitespace_padded_hex_keys(factory, recipient):
+    token = create_token(factory)
+    with pytest.raises(AssertionError, match="canonical lowercase"):
+        token.transfer(amount=1, to=recipient, signer="alice")
+    assert token.balance_of(address="alice") == 10
+    assert token.balance_of(address=recipient) == 0
+
+
 def test_factory_token_preserves_lowercase_keys_and_named_contract_targets(factory):
     token = create_token(factory)
     token.transfer(amount=1, to="b" * 64, signer="alice")

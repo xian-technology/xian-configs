@@ -6,7 +6,7 @@ The generator embeds the canonical child source into `../token_factory.s.py`;
 edit the templates rather than the generated contract.
 
 Hex public-key initial holders, operators, transfer recipients and approval
-targets must use canonical lowercase spelling. A mixed-case hex key cannot
+targets must use lowercase spelling without surrounding whitespace. A mixed-case hex key cannot
 sign transactions as that account. Named contract targets retain their exact
 spelling. The contract rejects invalid spellings rather than rewriting signed
 arguments.

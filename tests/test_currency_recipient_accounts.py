@@ -12,7 +12,7 @@ ROOT = Path(
 )
 SOURCE = (ROOT / "contracts" / "currency.s.py").read_text()
 KEY = "ab" * 32
-BAD_KEYS = [KEY.upper(), KEY[:32] + KEY[32:].upper()]
+BAD_KEYS = [KEY.upper(), KEY[:32] + KEY[32:].upper(), " " + KEY, KEY + "\n"]
 
 
 @pytest.fixture
