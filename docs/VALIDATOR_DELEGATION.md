@@ -592,7 +592,10 @@ Every power change also checks that the active total stays within CometBFT's
 `MaxTotalVotingPower` (`MaxInt64 / 8`), so no selection can produce a validator
 update that consensus rejects.
 
-The recommended rollout mode is `equal`.
+The recommended rollout mode for automatic selection is `equal`. Manual
+admission uses the requested power captured in the `add_member` proposal.
+Review its `member_power` before voting. A `set_member_power` vote that
+reaches threshold after the target becomes inactive is rejected.
 
 ## Mainnet Prepared Profile
 

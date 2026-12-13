@@ -457,7 +457,7 @@ def test_governance_rejects_non_boolean_emergency_and_vote_values(client):
     environment = {"now": Datetime(2026, 1, 1), "block_num": 10}
     patch = {
         "patch_id": "reviewed-patch",
-        "bundle_hash": "abc123",
+        "bundle_hash": "a" * 64,
         "activation_height": 30,
         "signer": NODE1,
         "environment": environment,
@@ -492,7 +492,7 @@ def test_state_patch_votes_reject_passed_activation_height(client):
     )
     governance.propose_state_patch(
         patch_id="late-patch",
-        bundle_hash="abc123",
+        bundle_hash="a" * 64,
         activation_height=12,
         signer=NODE1,
         environment={"now": Datetime(2026, 1, 1), "block_num": 10},
@@ -528,7 +528,7 @@ def test_state_patch_can_be_approved_through_activation_height(client, vote_heig
     )
     governance.propose_state_patch(
         patch_id="on-time-patch",
-        bundle_hash="abc123",
+        bundle_hash="a" * 64,
         activation_height=12,
         signer=NODE1,
         environment={"now": Datetime(2026, 1, 1), "block_num": 10},
@@ -1199,3 +1199,69 @@ def test_jailing_evidence_rebalances_even_after_this_epochs_rebalance(client):
 
     assert result["jailed_now"] is True
     assert validators.get_members() == [NODE2]
+
+
+@pytest.mark.parametrize(
+    ("patch_id", "bundle_hash", "field"),
+    [
+        ("ab", "a" * 64, "patch_id"),
+        ("a" * 129, "a" * 64, "patch_id"),
+        ("_abc", "a" * 64, "patch_id"),
+        ("badID", "a" * 64, "patch_id"),
+        ("abc", "abc123", "bundle_hash"),
+        ("abc", "A" * 64, "bundle_hash"),
+        ("abc", "g" * 64, "bundle_hash"),
+    ],
+)
+def test_governance_refuses_patches_no_node_bundle_can_match(
+    client, patch_id, bundle_hash, field
+):
+    _deploy_validators(client, {"genesis_nodes": [NODE1]})
+    governance = submit_contract(
+        client, "governance", "governance.s.py", {"membership_contract_name": "validators"}
+    )
+    kwargs = {
+        "activation_height": 30,
+        "signer": NODE1,
+        "environment": {"now": Datetime(2026, 1, 1), "block_num": 10},
+    }
+    with pytest.raises(AssertionError, match=field):
+        governance.propose_state_patch(patch_id=patch_id, bundle_hash=bundle_hash, **kwargs)
+    assert governance.proposal_count.get() == 0
+
+
+@pytest.mark.parametrize("patch_id", ["0_-", "a" * 128])
+def test_governance_schedules_valid_patch_identifier_boundaries(client, patch_id):
+    _deploy_validators(client, {"genesis_nodes": [NODE1]})
+    governance = submit_contract(
+        client, "governance", "governance.s.py", {"membership_contract_name": "validators"}
+    )
+    proposal = governance.propose_state_patch(
+        patch_id=patch_id,
+        bundle_hash="0123456789abcdef" * 4,
+        activation_height=30,
+        signer=NODE1,
+        environment={"now": Datetime(2026, 1, 1), "block_num": 10},
+    )
+    assert proposal["status"] == "approved"
+    assert client.raw_driver.get(f"governance.scheduled_patches:30:{patch_id}") is True
+
+
+@pytest.mark.parametrize(
+    ("type_of_vote", "arg"),
+    [("remove_member", NODE2), ("jail_member", {"member": NODE2})],
+)
+def test_power_vote_cannot_restore_an_inactive_members_power(client, type_of_vote, arg):
+    _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    validators.propose_vote(
+        type_of_vote="set_member_power", arg={"member": NODE2, "power": 15}, signer=NODE1
+    )
+    validators.propose_vote(type_of_vote=type_of_vote, arg=arg, signer=NODE1)
+    validators.vote(proposal_id=2, vote="yes", signer=NODE2)
+    assert validators.get_members() == [NODE1]
+
+    result = validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+
+    assert _validator_power(client, NODE2) == 0
+    assert validators.get_validator(account=NODE2)["requested_power"] == 10
+    assert result["status"] == "rejected"

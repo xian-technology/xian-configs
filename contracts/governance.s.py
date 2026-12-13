@@ -339,6 +339,19 @@ def execute_contract_call(proposal_id: int):
     )
 
 
+def validate_patch_identity(patch_id: str, bundle_hash: str):
+    # The node can only load these patch IDs and compares SHA-256 text exactly.
+    alphanumeric = "abcdefghijklmnopqrstuvwxyz0123456789"
+    assert 3 <= len(patch_id) <= 128, "Invalid patch_id length."
+    assert patch_id[0] in alphanumeric, "Invalid patch_id prefix."
+    for character in patch_id:
+        assert character in alphanumeric + "_-", "Invalid patch_id character."
+
+    assert len(bundle_hash) == 64, "Invalid bundle_hash length."
+    for character in bundle_hash:
+        assert character in "0123456789abcdef", "Invalid bundle_hash character."
+
+
 @export
 def propose_state_patch(
     patch_id: str,
@@ -354,8 +367,8 @@ def propose_state_patch(
         summary = ""
     if uri is None:
         uri = ""
+    validate_patch_identity(patch_id, bundle_hash)
     assert patches[patch_id, "proposal_id"] is None, "Patch already exists."
-    assert bundle_hash, "bundle_hash is required."
     assert activation_height > block_num, "Patch must target a future block."
 
     min_delay = metadata["min_patch_delay_blocks"]

@@ -1972,6 +1972,8 @@ def proposal_still_applies(current_vote: dict):
         return can_remove_member(current_vote["arg"])
     if vote_type == "jail_member":
         return can_jail_member(current_vote["arg"]["member"])
+    if vote_type == "set_member_power":
+        return current_vote["arg"]["member"] in active_nodes_list()
     return True
 
 
