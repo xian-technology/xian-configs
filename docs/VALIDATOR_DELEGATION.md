@@ -220,6 +220,11 @@ Validators provide:
   eligible and ranked in the top `N`.
 - `hybrid`: governance approves eligibility, epoch rebalance chooses top `N`.
 
+The membership contract checks the selection mode and manual override policy
+when a proposal opens and again when it reaches the approval threshold. A
+pending override that current policy forbids finishes as `rejected`. This
+also applies to `add_member` when selection changes to `auto_top_n`.
+
 ### Leaving
 
 Validators announce leave first, then leave after the configured delay. An

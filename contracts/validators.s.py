@@ -1654,28 +1654,24 @@ def apply_evidence_penalty_internal(
     }
 
 
-def validate_manual_override_policy(type_of_vote: str):
+def manual_override_error(type_of_vote: str):
     selection_mode = policy("selection_mode")
     if selection_mode == "manual":
-        return
-
-    if type_of_vote == "add_member":
-        assert selection_mode == "hybrid", "Hybrid only."
-        return
-
-    if (
-        type_of_vote == "remove_member"
-        or type_of_vote == "set_member_power"
-        or type_of_vote == "jail_member"
-        or type_of_vote == "unjail_member"
-    ):
-        assert policy("manual_override_enabled") == True, "Overrides off."
+        return None
+    if type_of_vote == "add_member" and selection_mode != "hybrid":
+        return "Hybrid only."
+    if type_of_vote in ["remove_member", "set_member_power", "jail_member", "unjail_member"]:
+        if policy("manual_override_enabled") != True:
+            return "Overrides off."
+    return None
 
 
 def validate_vote_argument(type_of_vote: str, arg: Any):
+    override_error = manual_override_error(type_of_vote)
+    assert override_error is None, override_error
+
     if type_of_vote == "add_member":
         validate_non_empty_string(arg, "Member")
-        validate_manual_override_policy(type_of_vote)
         if policy("selection_mode") == "manual":
             assert (
                 pending_registrations[arg] == True or statuses[arg] == STATUS_APPROVED
@@ -1689,13 +1685,11 @@ def validate_vote_argument(type_of_vote: str, arg: Any):
 
     if type_of_vote == "remove_member":
         validate_non_empty_string(arg, "Member")
-        validate_manual_override_policy(type_of_vote)
         assert arg in active_nodes_list(), "Active only."
         require_not_last_active_validator(arg)
 
     if type_of_vote == "jail_member":
         validate_object_argument(arg, ["member", "reason"], ["member"])
-        validate_manual_override_policy(type_of_vote)
         member = arg["member"]
         validate_non_empty_string(member, "Member")
         validate_optional_string(arg.get("reason"), "Reason")
@@ -1706,7 +1700,6 @@ def validate_vote_argument(type_of_vote: str, arg: Any):
 
     if type_of_vote == "unjail_member":
         validate_non_empty_string(arg, "Member")
-        validate_manual_override_policy(type_of_vote)
         assert is_jailed(arg) == True, "Not jailed."
 
     if type_of_vote == "slash_member":
@@ -1734,7 +1727,6 @@ def validate_vote_argument(type_of_vote: str, arg: Any):
 
     if type_of_vote == "set_member_power":
         validate_object_argument(arg, ["member", "power"], ["member", "power"])
-        validate_manual_override_policy(type_of_vote)
         member = arg["member"]
         power = arg["power"]
         validate_non_empty_string(member, "Member")
@@ -1966,6 +1958,8 @@ def can_remove_member(member: str):
 def proposal_still_applies(current_vote: dict):
     # Validator state may change between proposal and finalization.
     vote_type = current_vote["type"]
+    if manual_override_error(vote_type) is not None:
+        return False
     if vote_type == "add_member":
         return can_add_member(current_vote["arg"])
     if vote_type == "remove_member":

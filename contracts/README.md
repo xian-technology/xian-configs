@@ -32,6 +32,9 @@
   ledger. For final mainnet, validation checks that every funded named
   account has compiled code in the pinned genesis. Separately verify that
   its spend policy works. The draft's `team_lock` has no such deployment.
+  Final validation also requires strict account policy v2 in the rendered
+  genesis. The draft bundle builder supplies no account registry, so changing
+  only the manifest status and digest cannot qualify it for launch.
 
 Native currency and factory token transfers reject uppercase, mixed-case
 and whitespace-padded 64-hex account spellings.

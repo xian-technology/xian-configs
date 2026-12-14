@@ -1265,3 +1265,45 @@ def test_power_vote_cannot_restore_an_inactive_members_power(client, type_of_vot
     assert _validator_power(client, NODE2) == 0
     assert validators.get_validator(account=NODE2)["requested_power"] == 10
     assert result["status"] == "rejected"
+
+
+@pytest.mark.parametrize(
+    "vote_type,arg",
+    [
+        ("remove_member", NODE2),
+        ("jail_member", {"member": NODE2}),
+        ("set_member_power", {"member": NODE2, "power": 50}),
+        ("unjail_member", CANDIDATE),
+        ("add_member", CANDIDATE),
+    ],
+)
+def test_open_membership_votes_obey_current_selection_policy(client, vote_type, arg):
+    _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    _fund_candidate(client)
+    validators.register(signer=CANDIDATE)
+    if vote_type == "unjail_member":
+        validators.propose_vote(
+            type_of_vote="jail_member", arg={"member": CANDIDATE}, signer=NODE1
+        )
+        validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+
+    validators.propose_vote(type_of_vote=vote_type, arg=arg, signer=NODE1)
+    pending_id = validators.total_votes.get()
+    validators.propose_vote(
+        type_of_vote="update_policy",
+        arg={
+            "selection_mode": "auto_top_n",
+            "power_mode": "requested",
+            "manual_override_enabled": False,
+            "max_active_set_churn": 0,
+        },
+        signer=NODE1,
+    )
+    validators.vote(proposal_id=pending_id + 1, vote="yes", signer=NODE2)
+    result = validators.vote(proposal_id=pending_id, vote="yes", signer=NODE2)
+
+    assert result["status"] == "rejected"
+    assert validators.get_members() == [NODE1, NODE2]
+    assert _validator_power(client, NODE2) == 10
+    assert validators.get_validator(account=CANDIDATE)["status"] == "pending"
+    assert validators.get_validator(account=CANDIDATE)["jailed"] == (vote_type == "unjail_member")
