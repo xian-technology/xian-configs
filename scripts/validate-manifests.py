@@ -59,6 +59,7 @@ REQUIRED_GOVERNANCE_CONSTRUCTOR_ARGS = (
 )
 
 try:
+    from xian.account_registry import validate_account_genesis
     from xian.genesis_builder import build_bundle_network_genesis
     from xian.node_setup import genesis_sha256
     from xian_cli.models import (
@@ -423,6 +424,13 @@ def validate_named_holders(genesis: dict) -> None:
             raise SystemExit(f"final mainnet funds undeployed contract {holder!r}")
 
 
+def validate_final_mainnet_genesis(genesis: dict) -> None:
+    validate_named_holders(genesis)
+    policy = validate_account_genesis(genesis["abci_genesis"])
+    if policy is None or policy.version != 2:
+        raise SystemExit("final mainnet requires strict account policy v2 at genesis")
+
+
 def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
     """A pinned genesis_sha256 must be the genesis the manifest's bundle builds today."""
     pinned = manifest["genesis_sha256"]
@@ -449,7 +457,7 @@ def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
         )
     build = manifest.get("genesis_build") or {}
     if genesis["bundle"] == "mainnet" and build.get("status") != "draft-rehearsal":
-        validate_named_holders(rendered)
+        validate_final_mainnet_genesis(rendered)
 
 
 def validate_mainnet_genesis_pin(manifest_path: Path, manifest: dict) -> None:

@@ -62,7 +62,7 @@ def _local_manifest(tmp_path: Path, **changes) -> tuple[Path, dict]:
     return path, read_network_manifest(path)
 
 
-def _built_genesis_sha256(manifest: dict) -> str:
+def _built_genesis_sha256(manifest: dict, contracts_dir: Path = ROOT / "contracts") -> str:
     from xian.genesis_builder import build_bundle_network_genesis
     from xian.node_setup import genesis_sha256
 
@@ -70,7 +70,7 @@ def _built_genesis_sha256(manifest: dict) -> str:
         build_bundle_network_genesis(
             chain_id=manifest["chain_id"],
             network=manifest["genesis"]["bundle"],
-            contracts_dir=ROOT / "contracts",
+            contracts_dir=contracts_dir,
             genesis_time=manifest["genesis"]["genesis_time"],
             runtime_features=manifest.get("runtime_features"),
             fee_policy=manifest["fee_policy"],
@@ -406,3 +406,34 @@ def test_deployed_treasury_account_and_zero_balance_are_valid_holders():
         {"key": "currency.balances:empty", "value": 0},
     ]
     validate_manifests.validate_named_holders({"abci_genesis": {"genesis": entries}})
+
+
+def test_final_mainnet_requires_strict_policy_after_named_holders_are_resolved(
+    tmp_path, monkeypatch
+):
+    path, manifest = _canonical(tmp_path, "mainnet")
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    bundle_path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(bundle_path.read_text())
+    currency = next(item for item in bundle["contracts"] if item["name"] == "currency")
+    balances = currency["constructor_args"]["initial_balances"]
+    balances["ab" * 32] = balances.pop("team_lock")
+    bundle_path.write_text(json.dumps(bundle))
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    manifest["genesis_sha256"] = _built_genesis_sha256(manifest, contracts)
+
+    validate_manifests.validate_pinned_genesis(path, manifest)
+    manifest["genesis_build"]["status"] = "final"
+    with pytest.raises(SystemExit, match="strict account policy v2"):
+        validate_manifests.validate_pinned_genesis(path, manifest)
+
+
+def test_final_mainnet_requires_version_two_of_the_registry():
+    policy = {"version": 1, "transition_chi": 50, "enrollment_open": False}
+    genesis = {"abci_genesis": {"genesis": [{"key": "_accounts.policy", "value": policy}]}}
+    with pytest.raises(SystemExit, match="strict account policy v2"):
+        validate_manifests.validate_final_mainnet_genesis(genesis)
+
+    policy.pop("enrollment_open")
+    policy["version"] = 2
+    validate_manifests.validate_final_mainnet_genesis(genesis)
