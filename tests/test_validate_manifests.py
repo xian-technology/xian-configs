@@ -388,6 +388,35 @@ def test_canonical_policy_accepts_minimum_integer_power_and_durations():
     )
 
 
+@pytest.mark.parametrize(
+    ("original", "replacement", "message"),
+    [
+        (
+            "balances[account] = amount",
+            'balances["other" if account == "dao" else account] = amount',
+            "XIAN balances",
+        ),
+        (
+            'metadata["total_supply"] = total_supply',
+            'metadata["total_supply"] = total_supply + 1',
+            "XIAN supply",
+        ),
+    ],
+)
+def test_mainnet_reconciles_rendered_state_with_allocations(
+    tmp_path, monkeypatch, original, replacement, message
+):
+    _canonical(tmp_path / "networks", "mainnet")
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    source = contracts / "currency.s.py"
+    source.write_text(source.read_text().replace(original, replacement))
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+
+    validate_manifests.validate_contract_bundles()
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_network_manifests()
+
+
 def test_final_genesis_cannot_fund_an_undeployed_contract(tmp_path):
     path, manifest = _canonical(tmp_path, "mainnet")
     manifest["genesis_sha256"] = _built_genesis_sha256(manifest)
@@ -419,6 +448,10 @@ def test_final_mainnet_requires_strict_policy_after_named_holders_are_resolved(
     balances = currency["constructor_args"]["initial_balances"]
     balances["ab" * 32] = balances.pop("team_lock")
     bundle_path.write_text(json.dumps(bundle))
+    allocation_path = contracts / "mainnet_allocations.json"
+    allocation = json.loads(allocation_path.read_text())
+    allocation["currency"]["balances"] = balances
+    allocation_path.write_text(json.dumps(allocation))
     monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
     manifest["genesis_sha256"] = _built_genesis_sha256(manifest, contracts)
 

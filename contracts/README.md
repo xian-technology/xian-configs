@@ -29,7 +29,9 @@
   plain decimal string (no sign or exponent, at most 30 fractional digits).
   Version 1 accepts only XIAN balances. Additional asset fields are rejected.
   Compare the holder count and total supply from the sync with the source
-  ledger. For final mainnet, validation checks that every funded named
+  ledger. Manifest validation builds mainnet genesis even in rehearsal and
+  checks every rendered XIAN balance and total supply against the allocation
+  file. For final mainnet, validation checks that every funded named
   account has compiled code in the pinned genesis. Separately verify that
   its spend policy works. The draft's `team_lock` has no such deployment.
   Final validation also requires strict account policy v2 in the rendered

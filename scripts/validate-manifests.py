@@ -145,7 +145,7 @@ def validate_explicit_genesis_key_maps(
 
 def genesis_amount(value, label: str) -> Fraction:
     try:
-        amount = decode_wire_numbers(value)
+        amount = value if isinstance(value, ContractingDecimal) else decode_wire_numbers(value)
         if type(amount) is int or isinstance(amount, ContractingDecimal):
             return Fraction(canonical_fixed(amount))
     except (TypeError, ValueError, OverflowError):
@@ -431,12 +431,32 @@ def validate_final_mainnet_genesis(genesis: dict) -> None:
         raise SystemExit("final mainnet requires strict account policy v2 at genesis")
 
 
+def validate_rendered_allocations(genesis: dict) -> None:
+    expected = {
+        holder: Fraction(amount)
+        for holder, amount in load_mainnet_allocations().items()
+    }
+    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    prefix = "currency.balances:"
+    balances = {
+        key.removeprefix(prefix): genesis_amount(value, key)
+        for key, value in state.items()
+        if key.startswith(prefix)
+    }
+    if balances != expected:
+        raise SystemExit("rendered XIAN balances differ from mainnet_allocations.json")
+    supply = genesis_amount(state.get("currency.metadata:total_supply"), "XIAN supply")
+    if supply != sum(expected.values()):
+        raise SystemExit("rendered XIAN supply differs from mainnet_allocations.json")
+
+
 def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
-    """A pinned genesis_sha256 must be the genesis the manifest's bundle builds today."""
+    """Reconcile mainnet even in rehearsal and check any pinned genesis digest."""
     pinned = manifest["genesis_sha256"]
-    if pinned is None:
-        return
     genesis = manifest["genesis"]
+    mainnet = genesis.get("bundle") == "mainnet"
+    if pinned is None and not mainnet:
+        return
     if genesis["kind"] != "bundle":
         raise SystemExit(
             f"canonical manifests pin genesis_sha256 only for bundle genesis in {manifest_path}"
@@ -449,15 +469,18 @@ def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
         runtime_features=manifest["runtime_features"],
         fee_policy=manifest["fee_policy"],
     )
-    built = genesis_sha256(rendered)
-    if built != pinned:
-        raise SystemExit(
-            f"genesis_sha256 mismatch in {manifest_path}: pinned {pinned}, the "
-            f"{genesis['bundle']} bundle builds {built}"
-        )
-    build = manifest.get("genesis_build") or {}
-    if genesis["bundle"] == "mainnet" and build.get("status") != "draft-rehearsal":
-        validate_final_mainnet_genesis(rendered)
+    if pinned is not None:
+        built = genesis_sha256(rendered)
+        if built != pinned:
+            raise SystemExit(
+                f"genesis_sha256 mismatch in {manifest_path}: pinned {pinned}, the "
+                f"{genesis['bundle']} bundle builds {built}"
+            )
+    if mainnet:
+        validate_rendered_allocations(rendered)
+        build = manifest.get("genesis_build") or {}
+        if build.get("status") != "draft-rehearsal":
+            validate_final_mainnet_genesis(rendered)
 
 
 def validate_mainnet_genesis_pin(manifest_path: Path, manifest: dict) -> None:
