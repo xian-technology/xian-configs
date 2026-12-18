@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from xian.execution_policy import validate_genesis_execution_policy
-from xian.fee_policy import FEE_POLICY_KEY, fee_policy_state
+from xian.fee_policy import CHI_RATE_KEY, FEE_POLICY_KEY, fee_policy_state
 from xian.genesis_builder import build_bundle_network_genesis
 from xian_runtime_types.encoding import encode_wire
 from xian_cli.cli import main
@@ -30,18 +30,18 @@ def test_network_genesis_deploys_each_bundle_contract_on_v2(manifest_path):
     validate_genesis_execution_policy(genesis)
     # Every network pins its hard chi caps explicitly, in canonical form.
     assert manifest["fee_policy"] == fee_policy_state(manifest["fee_policy"])
-    assert [
-        entry["value"]
-        for entry in genesis["abci_genesis"]["genesis"]
-        if entry["key"] == FEE_POLICY_KEY
-    ] == [manifest["fee_policy"]]
+    entries = genesis["abci_genesis"]["genesis"]
+    state = {entry["key"]: entry["value"] for entry in entries}
+    assert len(state) == len(entries)
+    assert state[CHI_RATE_KEY] == 500
+    assert state[FEE_POLICY_KEY] == manifest["fee_policy"]
     bundle = json.loads((contracts_dir / f"contracts_{source['bundle']}.json").read_text())
     names = {entry.get("submit_as") or entry["name"] for entry in bundle["contracts"]}
     names.add("submission")
     profiles = {
-        entry["key"].removesuffix(".__xian_ir_v1__"): json.loads(entry["value"])["vm_profile"]
-        for entry in genesis["abci_genesis"]["genesis"]
-        if entry["key"].endswith(".__xian_ir_v1__")
+        key.removesuffix(".__xian_ir_v1__"): json.loads(value)["vm_profile"]
+        for key, value in state.items()
+        if key.endswith(".__xian_ir_v1__")
     }
     assert profiles == dict.fromkeys(names, "xian_vm_v2")
 

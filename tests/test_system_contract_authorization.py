@@ -158,6 +158,11 @@ def test_currency_seed_accepts_configured_genesis_balances(client):
     assert currency.metadata["token_website"] == "https://xian.org/mainnet"
 
 
+def test_chi_cost_default_rate(client):
+    chi_cost = submit_contract(client, "chi_cost", "chi_cost.s.py")
+    assert chi_cost.current_value() == 500
+
+
 def test_chi_cost_update_requires_validators(client):
     chi_cost = submit_contract(
         client,

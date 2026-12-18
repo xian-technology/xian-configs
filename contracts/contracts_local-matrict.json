@@ -27,7 +27,7 @@
       "name": "chi_cost",
       "owner": "validators",
       "constructor_args": {
-        "initial_rate": 20
+        "initial_rate": 500
       }
     },
     {

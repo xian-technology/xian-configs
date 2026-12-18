@@ -14,7 +14,7 @@ def require_valid_rate(rate: int):
     assert rate <= MAX_RATE, 'Chi cost exceeds the largest chi rate the node can price with.'
 
 @construct
-def seed(initial_rate: int=100):
+def seed(initial_rate: int = 500):
     require_valid_rate(initial_rate)
     S['value'] = initial_rate
 
