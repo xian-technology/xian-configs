@@ -43,7 +43,13 @@ CANONICAL_MAINNET_CHAIN_ID = "xian-mainnet-1"
 CANONICAL_MAINNET_BOOTSTRAP_VALIDATOR = (
     "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
 )
-CANONICAL_MAINNET_MAX_VALIDATORS = 13
+MAINNET_ROSTER_POLICY = {
+    "max_validators": 13,
+    "power_mode": "equal",
+    "min_self_bond": 100000,
+    "min_total_bond": 500000,
+}
+MAINNET_EQUAL_POWER = 10
 RELEASE_FINALIZATION_ITEM = (
     "refresh node_release_manifest and image pins from the stable release train"
 )
@@ -367,14 +373,11 @@ def validate_contract_bundles() -> None:
                     f"start at 1/1 thresholds in {bundle_path}"
                 )
             expected_validator_policy = {
+                **MAINNET_ROSTER_POLICY,
                 "selection_mode": "manual",
-                "max_validators": CANONICAL_MAINNET_MAX_VALIDATORS,
-                "power_mode": "equal",
                 "rebalance_interval": 720,
                 "activation_delay_epochs": 1,
                 "unbonding_period_days": 14,
-                "min_self_bond": 100000,
-                "min_total_bond": 500000,
                 "max_commission_bps": 2000,
                 "max_active_set_churn": 1,
                 "min_bond_margin_bps": 500,
@@ -414,8 +417,12 @@ def validate_pinned_fee_policy(manifest_path: Path, manifest: dict) -> None:
         )
 
 
+def _genesis_state(genesis: dict) -> dict:
+    return {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+
+
 def validate_named_holders(genesis: dict) -> None:
-    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    state = _genesis_state(genesis)
     for key, balance in state.items():
         if not key.startswith("currency.balances:") or not balance:
             continue
@@ -424,11 +431,48 @@ def validate_named_holders(genesis: dict) -> None:
             raise SystemExit(f"final mainnet funds undeployed contract {holder!r}")
 
 
+def _validate_genesis_stake(state: dict, members: list[str]) -> None:
+    # Fresh genesis only seeds self stake. No delegated positions are migrated.
+    bonds = {}
+    for key, value in state.items():
+        if key.startswith("validators.self_bond:"):
+            bonds[key.removeprefix("validators.self_bond:")] = genesis_amount(value, key)
+        if key.startswith("validators.total_delegated:") and genesis_amount(value, key):
+            raise SystemExit("final mainnet cannot seed delegated stake")
+    if bonds.keys() != set(members):
+        raise SystemExit("final mainnet self bonds must match the validator roster")
+    for floor in ("min_self_bond", "min_total_bond"):
+        if min(bonds.values()) < MAINNET_ROSTER_POLICY[floor]:
+            raise SystemExit(f"final mainnet validator below {floor}")
+    escrow = genesis_amount(state.get("currency.balances:validators"), "validator escrow")
+    if sum(bonds.values()) != escrow:
+        raise SystemExit("final mainnet validator escrow must equal the sum of self bonds")
+
+
+def _validate_genesis_roster(state: dict) -> None:
+    # The genesis builder already reconciles consensus keys and powers against
+    # the application roster. Check that the rendered roster honors launch policy.
+    for name, expected in MAINNET_ROSTER_POLICY.items():
+        if state.get(f"validators.config:{name}") != expected:
+            raise SystemExit(f"final mainnet validator policy mismatch for {name}")
+    members = state.get("validators.active_validators")
+    max_validators = MAINNET_ROSTER_POLICY["max_validators"]
+    if not isinstance(members, list) or not 1 <= len(members) <= max_validators:
+        raise SystemExit("final mainnet validator roster is empty or exceeds max_validators")
+    if len(set(members)) != len(members):
+        raise SystemExit("final mainnet validator roster contains duplicates")
+    for member in members:
+        if state.get(f"validators.powers:{member}") != MAINNET_EQUAL_POWER:
+            raise SystemExit(f"final mainnet validator {member} has incorrect voting power")
+    _validate_genesis_stake(state, members)
+
+
 def validate_final_mainnet_genesis(genesis: dict) -> None:
     validate_named_holders(genesis)
     policy = validate_account_genesis(genesis["abci_genesis"])
     if policy is None or policy.version != 2:
         raise SystemExit("final mainnet requires strict account policy v2 at genesis")
+    _validate_genesis_roster(_genesis_state(genesis))
 
 
 def validate_rendered_allocations(genesis: dict) -> None:
@@ -436,7 +480,7 @@ def validate_rendered_allocations(genesis: dict) -> None:
         holder: Fraction(amount)
         for holder, amount in load_mainnet_allocations().items()
     }
-    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    state = _genesis_state(genesis)
     prefix = "currency.balances:"
     balances = {
         key.removeprefix(prefix): genesis_amount(value, key)

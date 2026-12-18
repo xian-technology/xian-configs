@@ -461,12 +461,98 @@ def test_final_mainnet_requires_strict_policy_after_named_holders_are_resolved(
         validate_manifests.validate_pinned_genesis(path, manifest)
 
 
+def _final_genesis(changes):
+    state = {
+        "_accounts.policy": {"version": 2, "transition_chi": 50},
+        "validators.__xian_ir_v1__": "{}",
+        "validators.config:max_validators": 13,
+        "validators.config:power_mode": "equal",
+        "validators.config:min_self_bond": 100000,
+        "validators.config:min_total_bond": 500000,
+    }
+    members = changes.get("validators.active_validators", ["alice", "bob"])
+    state["validators.active_validators"] = members
+    for member in members:
+        state[f"validators.powers:{member}"] = 10
+        state[f"validators.self_bond:{member}"] = 500000
+        state[f"validators.total_delegated:{member}"] = 0
+    state["currency.balances:validators"] = 500000 * len(members)
+    state.update(changes)
+    entries = [{"key": key, "value": value} for key, value in state.items()]
+    return {"abci_genesis": {"genesis": entries}}
+
+
 def test_final_mainnet_requires_version_two_of_the_registry():
     policy = {"version": 1, "transition_chi": 50, "enrollment_open": False}
-    genesis = {"abci_genesis": {"genesis": [{"key": "_accounts.policy", "value": policy}]}}
     with pytest.raises(SystemExit, match="strict account policy v2"):
-        validate_manifests.validate_final_mainnet_genesis(genesis)
+        validate_manifests.validate_final_mainnet_genesis(
+            _final_genesis({"_accounts.policy": policy})
+        )
 
-    policy.pop("enrollment_open")
-    policy["version"] = 2
+
+@pytest.mark.parametrize("count", [1, 13])
+def test_final_mainnet_accepts_funded_rosters_at_both_limits(count):
+    genesis = _final_genesis({"validators.active_validators": [str(i) for i in range(count)]})
     validate_manifests.validate_final_mainnet_genesis(genesis)
+
+
+def test_final_mainnet_reconciles_fractional_bonds_exactly():
+    genesis = _final_genesis({
+        "validators.self_bond:bob": {"__fixed__": "500000.1"},
+        "currency.balances:validators": {"__fixed__": "1000000.1"},
+    })
+    validate_manifests.validate_final_mainnet_genesis(genesis)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"validators.active_validators": []}, "roster"),
+        ({"validators.active_validators": ["alice", "alice"]}, "roster"),
+        ({"validators.active_validators": list("abcdefghijklmn")}, "roster"),
+        ({"validators.config:max_validators": 14}, "max_validators"),
+        ({"validators.config:power_mode": "requested"}, "power_mode"),
+        ({"validators.config:min_self_bond": 0}, "min_self_bond"),
+        ({"validators.config:min_total_bond": 0}, "min_total_bond"),
+        ({"validators.powers:bob": 12}, "power"),
+        ({"validators.self_bond:alice": 0}, "min_self_bond"),
+        ({"validators.self_bond:alice": 499999}, "min_total_bond"),
+        ({"validators.total_delegated:bob": 1}, "delegated"),
+        ({"validators.self_bond:charlie": 1}, "roster"),
+        ({"currency.balances:validators": 999999}, "escrow"),
+        ({"currency.balances:validators": 1000001}, "escrow"),
+    ],
+)
+def test_final_mainnet_requires_a_funded_validator_roster(changes, message):
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_final_mainnet_genesis(_final_genesis(changes))
+
+
+def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
+    from xian.genesis_builder import build_bundle_network_genesis
+
+    contracts = tmp_path / "contracts"
+    shutil.copytree(ROOT / "contracts", contracts)
+    path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(path.read_text())
+    args = {entry["name"]: entry["constructor_args"] for entry in bundle["contracts"]}
+    roster = args["validators"]
+    [founder] = roster["genesis_nodes"]
+    del roster["allow_unbonded_rehearsal"]
+    roster["genesis_self_bonds"] = {founder: 500000}
+    balances = args["currency"]["initial_balances"]
+    balances[founder] = "10611111.10"
+    balances["validators"] = "500000.00"
+    path.write_text(json.dumps(bundle))
+    manifest = json.loads((ROOT / "networks" / "mainnet" / "manifest.json").read_text())
+    genesis = build_bundle_network_genesis(
+        chain_id=manifest["chain_id"],
+        network="mainnet",
+        genesis_time=manifest["genesis"]["genesis_time"],
+        runtime_features=manifest.get("runtime_features"),
+        fee_policy=manifest["fee_policy"],
+        contracts_dir=contracts,
+    )
+    state = validate_manifests._genesis_state(genesis)
+    assert state[f"validators.self_bond:{founder}"] == 500000
+    validate_manifests._validate_genesis_roster(state)
