@@ -272,6 +272,8 @@ def seed(
     downtime_slash_bps: int = DEFAULT_DOWNTIME_SLASH_BPS,
     downtime_unjail_cooldown_hours: int = DEFAULT_DOWNTIME_UNJAIL_COOLDOWN_HOURS,
     genesis_consensus_keys: dict = None,
+    genesis_self_bonds: dict = None,
+    allow_unbonded_rehearsal: bool = False,
 ):
     assert is_number(genesis_registration_fee), "registration_fee must be numeric."
     assert genesis_registration_fee > 0, "registration_fee <= 0"
@@ -308,14 +310,17 @@ def seed(
         "downtime_slash_bps": downtime_slash_bps,
         "downtime_unjail_cooldown_hours": downtime_unjail_cooldown_hours,
     }
+    validate_policy_update(seeded_policy)
     for key in POLICY_KEYS:
-        validate_policy_value(key, seeded_policy[key])
         config[key] = seeded_policy[key]
 
     if genesis_consensus_keys is not None:
         assert len(genesis_consensus_keys) == len(genesis_nodes), "Invalid genesis consensus keys."
         consensus_key_type.set("ml_dsa_65")
 
+    importlib.import_module("validator_penalties").validate_genesis_stake(
+        nodes=genesis_nodes, bonds=genesis_self_bonds, rehearsal=allow_unbonded_rehearsal
+    )
     active_nodes = []
     for node in genesis_nodes:
         require_canonical_validator_key(node)
@@ -335,16 +340,24 @@ def seed(
         eligible_at_epoch[node] = 0
         commission_bps[node] = DEFAULT_COMMISSION_BPS
         self_bond[node] = 0
+        if genesis_self_bonds is not None:
+            self_bond[node] = genesis_self_bonds[node]
         total_delegated[node] = 0
+        if selection_mode == "manual" and not allow_unbonded_rehearsal:
+            require_min_bonds(node)
         requested_power[node] = resolve_requested_power(
             node,
             genesis_powers,
             default_node_power,
         )
+        if selection_mode == "manual":
+            assert requested_power[node] == selected_validator_power(node), "Genesis power mode mismatch."
         powers[node] = requested_power[node]
         reward_keys[node] = resolve_reward_key(node, genesis_reward_keys)
 
     assert len(active_nodes) > 0, "Genesis requires at least one validator."
+    if selection_mode == "manual":
+        assert len(active_nodes) <= max_validators, "Genesis exceeds max_validators."
     active_validators.set(active_nodes)
     require_total_power_within_limit()
 
@@ -415,39 +428,12 @@ def is_number(value: Any):
     return isinstance(value, (int, decimal)) and isinstance(value, bool) == False
 
 
-def validate_non_empty_string(value: Any, label: str):
-    assert isinstance(value, str), label + " must be a string."
-    assert value != "", label + " must be non-empty."
-
-
-def validate_optional_string(value: Any, label: str):
-    if value is not None:
-        assert isinstance(value, str), label + " must be a string."
-
-
-def validate_object_argument(arg: Any, allowed_keys: list, required_keys: list):
-    assert isinstance(arg, dict), "Vote argument must be an object."
-    for key in arg:
-        assert key in allowed_keys, "Unexpected vote argument field."
-    for key in required_keys:
-        assert arg.get(key) is not None, "Missing vote argument field."
-
-
 def active_nodes_list():
     return active_validators.get() or []
 
 
 def candidate_list():
     return candidates.get() or []
-
-
-def pending_unbond_ids(kind: str, account: str):
-    result = []
-    current = pending_unbond_heads[kind, account]
-    while current is not None:
-        result.append(current)
-        current = pending_unbond_links[kind, current, "next"]
-    return result
 
 
 def append_pending_unbond(kind: str, account: str, unbond_id: int):
@@ -592,10 +578,6 @@ POLICY_INT_BOUNDS = {
     "downtime_slash_bps": [0, 10000],
     "downtime_unjail_cooldown_hours": [0, None],
 }
-POLICY_CHOICES = {
-    "selection_mode": ["manual", "auto_top_n", "hybrid"],
-    "power_mode": ["equal", "requested", "stake_weighted"],
-}
 
 
 def policy(key: str):
@@ -607,23 +589,6 @@ def policy(key: str):
     if bounds is not None and value < bounds[0]:
         return POLICY_DEFAULTS[key]
     return value
-
-
-def validate_policy_value(key: str, value: Any):
-    if key in POLICY_CHOICES:
-        assert value in POLICY_CHOICES[key], "Bad " + key + "."
-        return
-    if key == "slash_destination":
-        validate_non_empty_string(value, key)
-        currency.validate_account(account=value)
-        return
-    bounds = POLICY_INT_BOUNDS.get(key)
-    if bounds is None:
-        assert isinstance(value, bool), key + " must be boolean."
-        return
-    assert is_integer(value), key + " must be an integer."
-    assert value >= bounds[0], key + " is below its minimum."
-    assert bounds[1] is None or value <= bounds[1], key + " is above its maximum."
 
 
 def evidence_slash_bps(infraction_type: str):
@@ -829,9 +794,7 @@ def create_pending_unbond(
     require_no_pending_slash(validator)
     assert amount > 0, "Unbond amount <= 0"
 
-    unbonding_period_days = config["unbonding_period_days"]
-    if unbonding_period_days is None:
-        unbonding_period_days = DEFAULT_UNBONDING_PERIOD_DAYS
+    unbonding_period_days = policy("unbonding_period_days")
     unbond_id = next_unbond_id()
     pending_unbond = {
         "id": unbond_id,
@@ -1252,6 +1215,7 @@ def validator_record(account: str):
         account=account,
         derived={
             "active": active,
+            "meets_min_bonds": meets_min_bonds(account),
             "power": effective_active_power(account),
             "requested_power": effective_requested_power(account),
             "reward_key": effective_reward_key(account),
@@ -1269,10 +1233,7 @@ def ceil_div(value: int, divisor: int):
 
 
 def total_member_weight_internal():
-    total = 0
-    for node in active_nodes_list():
-        total += effective_active_power(node)
-    return total
+    return active_power(active_nodes_list())
 
 
 def require_total_power_within_limit():
@@ -1340,10 +1301,7 @@ def update_profile_fields(
 
     if commission_bps_value is not None:
         assert commission_bps_value >= 0, "Commission < 0"
-        max_commission = config["max_commission_bps"]
-        if max_commission is None:
-            max_commission = MAX_COMMISSION_BPS
-        assert commission_bps_value <= max_commission, "Commission too high."
+        assert commission_bps_value <= effective_max_commission_bps(), "Commission too high."
         commission_bps[account] = commission_bps_value
 
     if moniker is not None:
@@ -1363,7 +1321,11 @@ def start_active_stint(account: str):
     missed_blocks[account] = 0
 
 
-def activate_member(account: str, power: int):
+def activate_member(account: str):
+    if policy("selection_mode") == "manual":
+        previous = manual_replacement()
+        if previous is not None:
+            demote_member(previous)
     require_selection_capacity(account, all_validator_accounts())
     track_validator(account)
     current_nodes = active_nodes_list()
@@ -1371,9 +1333,7 @@ def activate_member(account: str, power: int):
         current_nodes.append(account)
         active_validators.set(current_nodes)
 
-    current_candidates = candidate_list()
-    if account in current_candidates:
-        candidates.set(without_item(current_candidates, account))
+    candidates.set(without_item(candidate_list(), account))
 
     pending_registrations[account] = False
     pending_leave[account] = False
@@ -1382,8 +1342,7 @@ def activate_member(account: str, power: int):
     left_at[account] = None
     eligible_at_epoch[account] = 0
 
-    requested_power[account] = power
-    powers[account] = power
+    powers[account] = selected_validator_power(account)
     reward_keys[account] = effective_reward_key(account)
     require_total_power_within_limit()
 
@@ -1404,6 +1363,23 @@ def deactivate_member(account: str, status: str, refund_bond: bool):
 
     if refund_bond:
         refund_validator_bond(account)
+
+
+def demote_member(account: str):
+    deactivate_member(account, STATUS_APPROVED, False)
+    ensure_candidate(account)
+
+
+def reconcile_manual_stake(account: str, voluntary: bool = False):
+    if policy("selection_mode") != "manual" or account not in active_nodes_list():
+        return
+    if voluntary:
+        require_min_bonds(account)
+    elif not meets_min_bonds(account) and not is_last_active_validator(account):
+        demote_member(account)
+        return
+    if policy("power_mode") == "stake_weighted":
+        powers[account] = selected_validator_power(account)
 
 
 def exit_validator(account: str, status: str, refund_bond: bool):
@@ -1481,6 +1457,7 @@ def slash_live_stake(account: str, slash_bps: int, reason: str):
     delegated_slashed = slash_amount - self_slashed
     self_bond[account] -= self_slashed
     total_delegated[account] -= delegated_slashed
+    reconcile_manual_stake(account)
     destination = policy("slash_destination")
     pay_slash(account, slash_amount, destination)
     return {
@@ -1573,6 +1550,8 @@ def apply_pending_slash_part(
     elif kind == "delegation_pool":
         assert total_delegated[account] >= amount, "Penalty exceeds stake."
         total_delegated[account] -= amount
+        # The coordinator applies both live parts together, including zero.
+        reconcile_manual_stake(account)
     else:
         assert kind == "pending_unbond", "Invalid penalty participant."
         unbond = pending_unbonds[unbond_id]
@@ -1654,8 +1633,27 @@ def apply_evidence_penalty_internal(
     }
 
 
+def manual_replacement():
+    # A slash or delegator withdrawal must never empty the set. Replace the
+    # last underfunded validator atomically on admission of a funded member.
+    members = active_nodes_list()
+    if len(members) == 1 and not meets_min_bonds(members[0]):
+        return members[0]
+    return None
+
+
+def seat_available():
+    return (
+        policy("selection_mode") != "manual"
+        or len(active_nodes_list()) < policy("max_validators")
+        or manual_replacement() is not None
+    )
+
+
 def manual_override_error(type_of_vote: str):
     selection_mode = policy("selection_mode")
+    if type_of_vote == "set_member_power" and policy("power_mode") != "requested":
+        return "Power votes require requested power mode."
     if selection_mode == "manual":
         return None
     if type_of_vote == "add_member" and selection_mode != "hybrid":
@@ -1670,135 +1668,65 @@ def validate_vote_argument(type_of_vote: str, arg: Any):
     override_error = manual_override_error(type_of_vote)
     assert override_error is None, override_error
 
-    if type_of_vote == "add_member":
-        validate_non_empty_string(arg, "Member")
-        if policy("selection_mode") == "manual":
-            assert (
-                pending_registrations[arg] == True or statuses[arg] == STATUS_APPROVED
-            ), "Member must have pending registration."
-        else:
-            assert pending_registrations[arg] == True, (
-                "Member must have pending registration."
-            )
-        assert is_jailed(arg) == False, "Jailed."
-        require_min_bonds(arg)
-
-    if type_of_vote == "remove_member":
-        validate_non_empty_string(arg, "Member")
-        assert arg in active_nodes_list(), "Active only."
-        require_not_last_active_validator(arg)
-
-    if type_of_vote == "jail_member":
-        validate_object_argument(arg, ["member", "reason"], ["member"])
-        member = arg["member"]
-        validate_non_empty_string(member, "Member")
-        validate_optional_string(arg.get("reason"), "Reason")
-        assert arg.get("reason") != "downtime", "The downtime reason is reserved."
-        assert is_known_validator(member), "Unknown validator."
-        assert is_jailed(member) == False, "Already jailed."
-        require_not_last_active_validator(member)
-
-    if type_of_vote == "unjail_member":
-        validate_non_empty_string(arg, "Member")
-        assert is_jailed(arg) == True, "Not jailed."
-
-    if type_of_vote == "slash_member":
-        validate_object_argument(
-            arg,
-            ["member", "slash_bps", "reason", "infraction_height"],
-            ["member", "slash_bps"],
-        )
-        member = arg["member"]
-        slash_bps = arg["slash_bps"]
-        infraction_height = arg.get("infraction_height")
-        validate_non_empty_string(member, "Member")
-        assert is_integer(slash_bps), "Slash bps must be an integer."
-        validate_optional_string(arg.get("reason"), "Reason")
-        if infraction_height is not None:
-            assert is_integer(infraction_height), (
-                "Infraction height must be an integer."
-            )
-            assert infraction_height >= 0, "Infraction height < 0"
-        assert has_validator_history(member), "Unknown validator."
-        assert slash_bps > 0, "Slash bps <= 0"
-        assert slash_bps <= 10000, "Slash bps > 10000"
-        penalty_reason(arg.get("reason"))
-        assert has_slashable_stake(member, infraction_height), "No slashable stake."
-
-    if type_of_vote == "set_member_power":
-        validate_object_argument(arg, ["member", "power"], ["member", "power"])
-        member = arg["member"]
-        power = arg["power"]
-        validate_non_empty_string(member, "Member")
-        assert is_integer(power), "Power must be an integer."
-        assert member in active_nodes_list(), "Active only."
-        assert power > 0, "Power <= 0"
-        require_validator_power(power)
-
     if type_of_vote == "update_policy":
         validate_policy_update(arg)
-
-    if type_of_vote == "change_registration_fee":
-        assert is_number(arg), "Registration fee must be numeric."
-        assert arg > 0, "Registration fee <= 0"
-
-    if type_of_vote == "reward_change":
-        assert isinstance(arg, list), "Reward split must be a list."
-        assert len(arg) == 4, "Reward split must have 4 values."
-        for value in arg:
-            assert is_number(value), "Reward split values must be numeric."
-            assert value >= 0, "Reward split values must be non-negative."
-        assert sum(arg) == 1, "Reward split must sum to 1."
-
-    if type_of_vote == "dao_payout":
-        validate_object_argument(
-            arg,
-            ["contract_name", "amount", "to"],
-            ["contract_name", "amount", "to"],
-        )
-        validate_non_empty_string(arg["contract_name"], "Contract name")
-        assert importlib.exists(arg["contract_name"]), "DAO contract does not exist."
-        assert is_number(arg["amount"]), "DAO amount must be numeric."
-        assert arg["amount"] > 0, "DAO amount must be positive."
-        validate_non_empty_string(arg["to"], "DAO recipient")
-
+        assert policy_fits_members(arg), "Policy conflicts with active validators."
+        return
+    importlib.import_module("validator_penalties").validate_vote(
+        type_of_vote=type_of_vote, arg=arg, recovery=recovery_vote_types()
+    )
     if type_of_vote == "chi_cost_change":
-        assert is_integer(arg), "Chi cost must be an integer."
-        assert arg > 0, "Chi cost must be positive."
+        # chi_cost is owned by validators. Only the owner can call it.
         assert arg <= chi_cost.max_value(), (
             "Chi cost exceeds the largest rate the node can price with."
         )
-
-    if type_of_vote == "change_types":
-        assert isinstance(arg, list), "Vote types must be a list."
-        assert len(arg) > 0, "Vote types must not be empty."
-        seen_types = []
-        for vote_type in arg:
-            validate_non_empty_string(vote_type, "Vote type")
-            assert vote_type not in seen_types, "Duplicate vote type."
-            seen_types.append(vote_type)
-        for recovery_vote_type in recovery_vote_types():
-            assert recovery_vote_type in seen_types, (
-                "Missing recovery vote type: " + recovery_vote_type
-            )
-
-    if type_of_vote == "topic_vote":
-        validate_object_argument(arg, ["topic"], ["topic"])
-        validate_non_empty_string(arg["topic"], "Topic")
+    elif type_of_vote == "add_member":
+        assert pending_registrations[arg] == True or (
+            policy("selection_mode") == "manual" and statuses[arg] == STATUS_APPROVED
+        ), "Member must have pending registration."
+        assert is_jailed(arg) == False, "Jailed."
+        require_min_bonds(arg)
+        require_no_pending_slash(arg)
+        assert seat_available(), "No validator seat available."
+    elif type_of_vote == "remove_member":
+        assert arg in active_nodes_list(), "Active only."
+        require_not_last_active_validator(arg)
+    elif type_of_vote == "jail_member":
+        member = arg["member"]
+        assert is_known_validator(member), "Unknown validator."
+        assert is_jailed(member) == False, "Already jailed."
+        require_not_last_active_validator(member)
+    elif type_of_vote == "unjail_member":
+        assert is_jailed(arg) == True, "Not jailed."
+    elif type_of_vote == "slash_member":
+        assert has_validator_history(arg["member"]), "Unknown validator."
+        penalty_reason(arg.get("reason"))
+        assert has_slashable_stake(arg["member"], arg.get("infraction_height")), "No slashable stake."
+    elif type_of_vote == "set_member_power":
+        assert arg["member"] in active_nodes_list(), "Active only."
+        require_validator_power(arg["power"])
 
 
 def validate_policy_update(arg: Any):
-    validate_object_argument(arg, POLICY_KEYS, [])
-    assert len(arg) > 0, "Policy update must not be empty."
-    for key in POLICY_KEYS:
-        if arg.get(key) is not None:
-            validate_policy_value(key, arg[key])
+    importlib.import_module("validator_penalties").validate_policy(
+        values=arg, keys=POLICY_KEYS, limits=POLICY_INT_BOUNDS
+    )
+
+
+def policy_fits_members(arg: dict):
+    return importlib.import_module("validator_penalties").policy_fits_members(
+        changes=arg, members=active_nodes_list()
+    )
 
 
 def apply_policy_update(arg: Any):
     for key in POLICY_KEYS:
         if arg.get(key) is not None:
             config[key] = arg[key]
+    if policy("selection_mode") == "manual":
+        for account in active_nodes_list():
+            powers[account] = selected_validator_power(account)
+        require_total_power_within_limit()
 
 
 @export
@@ -1934,7 +1862,7 @@ def reject_vote(proposal_id: int):
 
 
 def can_add_member(member: str):
-    if is_jailed(member):
+    if not seat_available() or pending_penalty_count(member) > 0 or is_jailed(member):
         return False
     if meets_min_bonds(member) == False:
         return False
@@ -1960,6 +1888,8 @@ def proposal_still_applies(current_vote: dict):
     vote_type = current_vote["type"]
     if manual_override_error(vote_type) is not None:
         return False
+    if vote_type == "update_policy":
+        return policy_fits_members(current_vote["arg"])
     if vote_type == "add_member":
         return can_add_member(current_vote["arg"])
     if vote_type == "remove_member":
@@ -1977,61 +1907,56 @@ def finalize_vote(proposal_id: int):
         reject_vote(proposal_id)
         return votes[proposal_id]
 
-    if current_vote["type"] == "add_member":
-        member = current_vote["arg"]
+    vote_type = current_vote["type"]
+    arg = current_vote["arg"]
+    if vote_type == "add_member":
+        member = arg
         member_power = current_vote["member_power"]
         if policy("selection_mode") == "manual":
-            activate_member(member, member_power)
+            requested_power[member] = member_power
+            activate_member(member)
         else:
             approve_candidate(member, member_power)
             rebalance_validator_set(force=True)
-    elif current_vote["type"] == "remove_member":
-        exit_validator(current_vote["arg"], STATUS_REMOVED, True)
-        if policy("selection_mode") != "manual":
-            rebalance_validator_set(force=True)
-    elif current_vote["type"] == "jail_member":
+    elif vote_type == "remove_member":
+        exit_validator(arg, STATUS_REMOVED, True)
+    elif vote_type == "jail_member":
         jail_validator(
-            current_vote["arg"]["member"],
-            current_vote["arg"].get("reason"),
+            arg["member"],
+            arg.get("reason"),
         )
-        if policy("selection_mode") != "manual":
-            rebalance_validator_set(force=True)
-    elif current_vote["type"] == "unjail_member":
-        unjail_validator(current_vote["arg"])
-        if policy("selection_mode") != "manual":
-            rebalance_validator_set(force=True)
-    elif current_vote["type"] == "slash_member":
+    elif vote_type == "unjail_member":
+        unjail_validator(arg)
+    elif vote_type == "slash_member":
         current_vote["result"] = slash_validator(
-            current_vote["arg"]["member"],
-            current_vote["arg"]["slash_bps"],
-            current_vote["arg"].get("reason"),
-            current_vote["arg"].get("infraction_height"),
+            arg["member"],
+            arg["slash_bps"],
+            arg.get("reason"),
+            arg.get("infraction_height"),
         )
-        if policy("selection_mode") != "manual":
-            rebalance_validator_set(force=True)
-    elif current_vote["type"] == "set_member_power":
-        member = current_vote["arg"]["member"]
-        power = current_vote["arg"]["power"]
+    elif vote_type == "set_member_power":
+        member = arg["member"]
+        power = arg["power"]
         requested_power[member] = power
         if policy("selection_mode") == "manual":
             powers[member] = power
             require_total_power_within_limit()
-        elif policy("power_mode") == "requested":
-            rebalance_validator_set(force=True)
-    elif current_vote["type"] == "update_policy":
-        apply_policy_update(current_vote["arg"])
+    elif vote_type == "update_policy":
+        apply_policy_update(arg)
+    elif vote_type == "reward_change":
+        rewards.set_value(new_value=arg)
+    elif vote_type == "dao_payout":
+        dao.transfer_from_dao(args=arg)
+    elif vote_type == "chi_cost_change":
+        chi_cost.set_value(new_value=arg)
+    elif vote_type == "change_registration_fee":
+        registration_fee.set(arg)
+    elif vote_type == "change_types":
+        types.set(arg)
+
+    if vote_type in ["remove_member", "jail_member", "unjail_member", "slash_member", "update_policy", "set_member_power"]:
         if policy("selection_mode") != "manual":
             rebalance_validator_set(force=True)
-    elif current_vote["type"] == "reward_change":
-        rewards.set_value(new_value=current_vote["arg"])
-    elif current_vote["type"] == "dao_payout":
-        dao.transfer_from_dao(args=current_vote["arg"])
-    elif current_vote["type"] == "chi_cost_change":
-        chi_cost.set_value(new_value=current_vote["arg"])
-    elif current_vote["type"] == "change_registration_fee":
-        registration_fee.set(current_vote["arg"])
-    elif current_vote["type"] == "change_types":
-        types.set(current_vote["arg"])
 
     current_vote["finalized"] = True
     current_vote["status"] = STATUS_APPROVED
@@ -2264,16 +2189,13 @@ def re_enter_after_downtime(account: str):
     members = active_nodes_list()
     if len(members) >= policy("max_validators"):
         return
-    if policy("selection_mode") == "manual":
-        power = effective_requested_power(account)
-    else:
-        power = selected_validator_power(account)
+    power = selected_validator_power(account)
     admitted = newcomer_power_admitted() + power
     assert admitted * 10000 <= policy("max_new_power_bps") * (
         active_power(members) + power
     ), "Newcomer power cap reached; retry next epoch."
     record_admitted_power(power)
-    activate_member(account, power)
+    activate_member(account)
 
 
 @export
@@ -2333,6 +2255,7 @@ def update_registration(
     assert (
         pending_registrations[account] == True or statuses[account] == STATUS_APPROVED
     ), "No pending registration."
+    assert not is_jailed(account), "Jailed."
 
     update_profile_fields(
         account,
@@ -2466,6 +2389,7 @@ def bond_self(amount: decimal):
         main_account=ctx.caller,
     )
     self_bond[ctx.caller] = self_bond[ctx.caller] + amount
+    reconcile_manual_stake(ctx.caller)
     return validator_record(ctx.caller)
 
 
@@ -2475,6 +2399,7 @@ def unbond_self(amount: decimal):
     assert self_bond[ctx.caller] >= amount, "Not enough self bond."
 
     self_bond[ctx.caller] = self_bond[ctx.caller] - amount
+    reconcile_manual_stake(ctx.caller, True)
     return create_pending_unbond(
         owner=ctx.caller,
         validator=ctx.caller,
@@ -2499,6 +2424,7 @@ def delegate(validator: str, amount: decimal, reward_key: str = None):
         main_account=delegator,
     )
     add_pool_shares(delegator, validator, shares, amount)
+    reconcile_manual_stake(validator)
     reset_reward_debt(delegator, validator)
 
     if reward_key is not None:
@@ -2533,6 +2459,7 @@ def undelegate(validator: str, amount: decimal):
     settle_delegator_reward(delegator, validator)
     shares, released = released_stake(delegator, validator, amount, value)
     remove_pool_shares(delegator, validator, shares, released)
+    reconcile_manual_stake(validator)
     reset_reward_debt(delegator, validator)
 
     UndelegatedEvent(
@@ -2615,33 +2542,16 @@ def get_pending_unbond(unbond_id: int):
 
 @export
 def get_pending_unbond_ids(owner: str):
-    return pending_unbond_ids("owner", owner)
+    return importlib.import_module("validator_penalties").get_pending_unbond_ids(owner=owner)
 
 
 @export
 def get_pending_unbond_page(
     owner: str, cursor: int = None, limit: int = MAX_UNBOND_PAGE_SIZE
 ):
-    assert is_integer(limit) and limit > 0 and limit <= MAX_UNBOND_PAGE_SIZE, (
-        "Invalid page size."
+    return importlib.import_module("validator_penalties").get_pending_unbond_page(
+        owner=owner, cursor=cursor, limit=limit
     )
-    current = pending_unbond_heads["owner", owner]
-    if cursor is not None:
-        assert is_integer(cursor) and cursor > 0, "Invalid unbond cursor."
-        record = pending_unbonds[cursor]
-        assert (
-            record is not None
-            and record["owner"] == owner
-            and record["claimed"] == False
-        ), "Invalid or stale unbond cursor."
-        current = cursor
-    records = []
-    while current is not None and len(records) < limit:
-        record = pending_unbonds[current]
-        record["unbond_id"] = current
-        records.append(record)
-        current = pending_unbond_links["owner", current, "next"]
-    return {"unbonds": records, "next_cursor": current}
 
 
 @export

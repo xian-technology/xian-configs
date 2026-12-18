@@ -256,7 +256,7 @@ def _deploy_validators(client, constructor_args=None):
     return client.get_contract_proxy("currency"), validators
 
 
-@pytest.mark.parametrize("rate", [Decimal("7.5"), Decimal("7")])
+@pytest.mark.parametrize("rate", [Decimal("7.5"), Decimal(7)])
 def test_chi_cost_proposal_rejects_values_the_chi_cost_contract_cannot_store(
     client, rate
 ):
@@ -781,7 +781,7 @@ def test_requested_validator_power_is_capped(client, power, allowed):
 
 
 def test_governance_cannot_set_power_above_the_cap(client):
-    _, validators = _deploy_validators(client)
+    _, validators = _deploy_validators(client, {"power_mode": "requested"})
 
     with pytest.raises(AssertionError, match="Validator power"):
         validators.propose_vote(
@@ -799,7 +799,9 @@ def test_governance_cannot_set_power_above_the_cap(client):
 
 @pytest.mark.parametrize("power,allowed", [(5, True), (6, False)])
 def test_power_changes_keep_total_within_consensus_limit(client, power, allowed):
-    _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    _, validators = _deploy_validators(
+        client, {"power_mode": "requested", "genesis_nodes": [NODE1, NODE2]}
+    )
     client.raw_driver.set(f"validators.powers:{NODE2}", MAX_TOTAL_VOTING_POWER - 5)
     arg = {"member": NODE1, "power": power}
     validators.propose_vote(type_of_vote="set_member_power", arg=arg, signer=NODE1)
@@ -1252,7 +1254,9 @@ def test_governance_schedules_valid_patch_identifier_boundaries(client, patch_id
     [("remove_member", NODE2), ("jail_member", {"member": NODE2})],
 )
 def test_power_vote_cannot_restore_an_inactive_members_power(client, type_of_vote, arg):
-    _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    _, validators = _deploy_validators(
+        client, {"power_mode": "requested", "genesis_nodes": [NODE1, NODE2]}
+    )
     validators.propose_vote(
         type_of_vote="set_member_power", arg={"member": NODE2, "power": 15}, signer=NODE1
     )
@@ -1278,7 +1282,9 @@ def test_power_vote_cannot_restore_an_inactive_members_power(client, type_of_vot
     ],
 )
 def test_open_membership_votes_obey_current_selection_policy(client, vote_type, arg):
-    _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    _, validators = _deploy_validators(
+        client, {"power_mode": "requested", "genesis_nodes": [NODE1, NODE2]}
+    )
     _fund_candidate(client)
     validators.register(signer=CANDIDATE)
     if vote_type == "unjail_member":

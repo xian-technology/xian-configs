@@ -35,8 +35,10 @@ def _submit(client, name, args=None):
     return client.get_contract_proxy(name)
 
 
-def _deploy(client, **policy):
+def _deploy(client, escrow=0, **policy):
     currency = _submit(client, "currency", {"vk": "founder"})
+    if escrow:
+        currency.transfer(amount=escrow, to="validators", signer="founder")
     for name in ("dao", "rewards"):
         _submit(client, name)
     _submit(client, "chi_cost", {"initial_rate": 20})
@@ -58,6 +60,13 @@ def _register(client, currency, validators, account, bond=0, delegated=0):
         currency.transfer(amount=delegated, to="delegator", signer="founder")
         currency.approve(amount=delegated, to="validators", signer="delegator")
         validators.delegate(validator=account, amount=delegated, signer="delegator")
+
+
+def _funded_manual(client, **policy):
+    bond = max(policy.get("min_self_bond", 0), policy.get("min_total_bond", 0))
+    return _deploy(
+        client, escrow=2 * bond, genesis_self_bonds={NODE1: bond, NODE2: bond}, **policy
+    )
 
 
 def test_filling_empty_slots_counts_against_the_churn_limit(client):
@@ -91,7 +100,7 @@ def test_a_zero_churn_limit_admits_no_one_automatically(client):
 
 
 def test_manual_add_member_requires_the_minimum_stake(client):
-    currency, validators = _deploy(client, min_self_bond=100, min_total_bond=300)
+    currency, validators = _funded_manual(client, min_self_bond=100, min_total_bond=300)
     candidate = CANDIDATES[0]
     _register(client, currency, validators, candidate, bond=99, delegated=500)
     with pytest.raises(AssertionError, match="minimum self bond"):
@@ -107,7 +116,7 @@ def test_manual_add_member_requires_the_minimum_stake(client):
 
 
 def test_manual_add_member_requires_the_minimum_total_bond(client):
-    currency, validators = _deploy(client, min_self_bond=100, min_total_bond=300)
+    currency, validators = _funded_manual(client, min_self_bond=100, min_total_bond=300)
     _register(client, currency, validators, CANDIDATES[0], bond=100, delegated=199)
 
     with pytest.raises(AssertionError, match="minimum total bond"):
@@ -117,7 +126,7 @@ def test_manual_add_member_requires_the_minimum_total_bond(client):
 
 
 def test_an_add_member_vote_is_rejected_when_the_stake_fell_below_the_minimum(client):
-    currency, validators = _deploy(client, min_self_bond=100)
+    currency, validators = _funded_manual(client, min_self_bond=100)
     candidate = CANDIDATES[0]
     _register(client, currency, validators, candidate, bond=100)
     validators.propose_vote(type_of_vote="add_member", arg=candidate, signer=NODE1)
@@ -173,7 +182,7 @@ def test_mainnet_registrants_cannot_take_the_set(client):
 
 
 def test_switching_from_manual_to_automatic_selection_is_one_policy_vote(client):
-    currency, validators = _deploy(
+    currency, validators = _funded_manual(
         client, min_self_bond=100, max_validators=5, max_new_power_bps=10000
     )
     for node in (NODE1, NODE2):
@@ -510,3 +519,263 @@ def test_legacy_registration_rejects_separate_consensus_credentials(client):
         validators.register(consensus_proof="00" * 3309, signer=member)
     validators.register(signer=member)
     assert client.raw_driver.get(f"validators.consensus_public_keys:{member}") is None
+
+
+def _admit(client, currency, validators, **stake):
+    member = CANDIDATES[0]
+    _register(client, currency, validators, member, **stake)
+    validators.update_registration(requested_validator_power=12, signer=member)
+    validators.propose_vote(type_of_vote="add_member", arg=member, signer=NODE1)
+    validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    return member
+
+
+def test_manual_seat_limit_rechecked_at_deciding_vote(client):
+    currency, validators = _deploy(client, max_validators=3)
+    for member in CANDIDATES[:2]:
+        _register(client, currency, validators, member)
+        validators.propose_vote(type_of_vote="add_member", arg=member, signer=NODE1)
+    validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    stale = validators.vote(proposal_id=2, vote="yes", signer=NODE2)
+    assert stale["status"] == "rejected"
+    assert validators.get_members() == [NODE1, NODE2, CANDIDATES[0]]
+    with pytest.raises(AssertionError, match="seat"):
+        validators.propose_vote(
+            type_of_vote="add_member", arg=CANDIDATES[1], signer=NODE1
+        )
+
+
+def test_manual_equal_power_is_enforced(client):
+    currency, validators = _deploy(client)
+    member = _admit(client, currency, validators)
+    assert validators.member_weight(account=member) == 10
+    assert validators.get_validator(account=member)["requested_power"] == 12
+    with pytest.raises(AssertionError, match="requested"):
+        validators.propose_vote(
+            type_of_vote="set_member_power",
+            arg={"member": member, "power": 12},
+            signer=NODE1,
+        )
+
+
+@pytest.mark.parametrize("floor", ["min_self_bond", "min_total_bond"])
+def test_manual_bond_floor_until_exit(client, floor):
+    currency, validators = _funded_manual(client, **{floor: 100})
+    member = _admit(client, currency, validators, bond=110)
+    validators.unbond_self(amount=10, signer=member)
+    for leaving in (False, True):
+        if leaving:
+            validators.announce_leave(signer=member)
+        with pytest.raises(AssertionError, match="minimum"):
+            validators.unbond_self(amount=100, signer=member)
+        assert validators.get_validator(account=member)["self_bond"] == 100
+        assert validators.get_pending_unbond_ids(owner=member) == [1]
+
+
+def test_manual_delegator_can_withdraw_and_underfunded_member_loses_seat(client):
+    currency, validators = _funded_manual(client, min_total_bond=300)
+    member = _admit(client, currency, validators, bond=100, delegated=200)
+    validators.undelegate(validator=member, amount=1, signer="delegator")
+    assert validators.get_members() == [NODE1, NODE2]
+    assert validators.get_validator(account=member)["status"] == "approved"
+    assert validators.get_pending_unbond_ids(owner="delegator") == [1]
+
+
+def test_manual_policy_rechecks_existing_members_and_resets_weight(client):
+    _, validators = _deploy(client, power_mode="requested", genesis_powers={NODE2: 12})
+    for change in ({"max_validators": 1}, {"min_total_bond": 1}, {"min_self_bond": 1}):
+        with pytest.raises(AssertionError, match="active"):
+            validators.propose_vote(
+                type_of_vote="update_policy", arg=change, signer=NODE1
+            )
+    new_power = {"member": NODE1, "power": 15}
+    validators.propose_vote(
+        type_of_vote="set_member_power", arg=new_power, signer=NODE1
+    )
+    validators.propose_vote(
+        type_of_vote="update_policy", arg={"power_mode": "equal"}, signer=NODE1
+    )
+    validators.vote(proposal_id=2, vote="yes", signer=NODE2)
+    assert (
+        validators.vote(proposal_id=1, vote="yes", signer=NODE2)["status"] == "rejected"
+    )
+    assert validators.total_member_weight() == 20
+
+
+def test_manual_genesis_enforces_cap(client):
+    with pytest.raises(AssertionError, match="max_validators"):
+        _deploy(client, max_validators=1)
+
+
+def test_manual_genesis_rejects_power_mismatch(client):
+    with pytest.raises(AssertionError, match="power mode"):
+        _deploy(client, genesis_powers={NODE2: 12})
+
+
+def test_manual_genesis_bonds_must_be_backed(client):
+    with pytest.raises(AssertionError, match="escrow"):
+        _deploy(client, min_self_bond=100, genesis_self_bonds={NODE1: 100, NODE2: 100})
+
+
+def test_validator_ir_reserve():
+    from xian_compiler_core import compile_contract_source
+
+    for name in ("validators", "validator_penalties"):
+        source = (CONTRACTS_DIR / f"{name}.s.py").read_text()
+        compiled = compile_contract_source(name, source, vm_profile="xian_vm_v2")
+        assert len(compiled["vm_ir_json"].encode()) <= 980 * 1024, name
+
+
+def test_manual_positive_floor_requires_genesis_funding(client):
+    with pytest.raises(AssertionError, match="minimum self bond"):
+        _deploy(client, min_self_bond=1)
+
+
+def test_manual_slash_retains_sole_member_until_bonded_replacement(client):
+    currency, validators = _deploy(
+        client,
+        genesis_nodes=[NODE1],
+        max_validators=1,
+        min_self_bond=100,
+        genesis_self_bonds={NODE1: 100},
+        escrow=100,
+    )
+    validators.propose_vote(
+        type_of_vote="slash_member",
+        arg={"member": NODE1, "slash_bps": 100},
+        signer=NODE1,
+    )
+    assert validators.get_members() == [NODE1]
+    assert validators.get_validator(account=NODE1)["meets_min_bonds"] is False
+    _register(client, currency, validators, NODE2, bond=100)
+    validators.propose_vote(type_of_vote="add_member", arg=NODE2, signer=NODE1)
+    assert validators.get_members() == [NODE2]
+    assert validators.get_validator(account=NODE1)["status"] == "approved"
+
+
+def test_manual_weight_tracks_bonds_and_delegations(client):
+    currency, validators = _deploy(
+        client, power_mode="stake_weighted", default_node_power=1
+    )
+    member = _admit(client, currency, validators, bond=100, delegated=20)
+    assert validators.member_weight(account=member) == 120
+    validators.undelegate(validator=member, amount=20, signer="delegator")
+    assert validators.member_weight(account=member) == 100
+    validators.unbond_self(amount=10, signer=member)
+    assert validators.member_weight(account=member) == 90
+    currency.transfer(amount=20, to="delegator", signer="founder")
+    currency.approve(amount=20, to="validators", signer="delegator")
+    validators.delegate(validator=member, amount=20, signer="delegator")
+    assert validators.member_weight(account=member) == 110
+    currency.transfer(amount=5, to=member, signer="founder")
+    currency.approve(amount=5, to="validators", signer=member)
+    validators.bond_self(amount=5, signer=member)
+    assert validators.member_weight(account=member) == 115
+
+
+def test_stale_manual_cap_vote_cannot_overfill_set(client):
+    currency, validators = _deploy(client)
+    _register(client, currency, validators, CANDIDATES[0])
+    validators.propose_vote(
+        type_of_vote="update_policy", arg={"max_validators": 2}, signer=NODE1
+    )
+    validators.propose_vote(type_of_vote="add_member", arg=CANDIDATES[0], signer=NODE1)
+    validators.vote(proposal_id=2, vote="yes", signer=NODE2)
+    result = validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    assert result["status"] == "rejected"
+    assert validators.get_policy_config()["max_validators"] == 5
+
+
+def test_manual_batched_penalty_demotes_at_live_deduction(client):
+    currency, validators = _funded_manual(client, min_self_bond=100)
+    currency.transfer(amount=1, to=NODE1, signer="founder")
+    currency.approve(amount=1, to="validators", signer=NODE1)
+    validators.bond_self(amount=1, signer=NODE1)
+    validators.unbond_self(amount=1, signer=NODE1)
+    validators.propose_vote(
+        type_of_vote="slash_member",
+        arg={"member": NODE1, "slash_bps": 100, "infraction_height": 0},
+        signer=NODE1,
+    )
+    validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    assert validators.get_members() == [NODE1, NODE2]
+    penalties = client.get_contract_proxy("validator_penalties")
+    for _ in range(6):
+        result = penalties.process_pending_slashes(
+            max_work=1, signer="__penalty_driver__"
+        )
+        if validators.get_validator(account=NODE1)["self_bond"] == 99:
+            break
+    assert result["pending_jobs"] == 1
+    assert validators.get_members() == [NODE2]
+    assert validators.member_weight(account=NODE1) == 0
+    assert (
+        penalties.process_pending_slashes(signer="__penalty_driver__")["pending_jobs"]
+        == 0
+    )
+
+
+def test_manual_admission_waits_for_pending_penalty(client):
+    currency, validators = _deploy(client)
+    candidate = CANDIDATES[0]
+    _register(client, currency, validators, candidate, bond=110)
+    validators.unbond_self(amount=10, signer=candidate)
+    validators.propose_vote(type_of_vote="add_member", arg=candidate, signer=NODE1)
+    validators.propose_vote(
+        type_of_vote="slash_member",
+        arg={"member": candidate, "slash_bps": 100, "infraction_height": 0},
+        signer=NODE1,
+    )
+    validators.vote(proposal_id=2, vote="yes", signer=NODE2)
+    with pytest.raises(AssertionError, match="penalty pending"):
+        validators.propose_vote(type_of_vote="add_member", arg=candidate, signer=NODE1)
+    assert (
+        validators.vote(proposal_id=1, vote="yes", signer=NODE2)["status"] == "rejected"
+    )
+
+
+@pytest.mark.parametrize(
+    "change", [{"max_validators": 1}, {"min_self_bond": 1}, {"min_total_bond": 1}]
+)
+def test_switch_to_manual_requires_compliant_roster(client, change):
+    _, validators = _deploy(client, selection_mode="auto_top_n")
+    with pytest.raises(AssertionError, match="active"):
+        validators.propose_vote(
+            type_of_vote="update_policy",
+            arg={"selection_mode": "manual", **change},
+            signer=NODE1,
+        )
+
+
+def test_manual_healthy_sole_member_keeps_its_seat(client):
+    currency, validators = _deploy(client, genesis_nodes=[NODE1], max_validators=1)
+    _register(client, currency, validators, NODE2, bond=100)
+    with pytest.raises(AssertionError, match="seat"):
+        validators.propose_vote(type_of_vote="add_member", arg=NODE2, signer=NODE1)
+    assert validators.get_members() == [NODE1]
+
+
+def test_manual_policy_accepts_exact_total_with_delegations(client):
+    currency, validators = _deploy(
+        client, genesis_self_bonds={NODE1: 0, NODE2: 100}, escrow=100
+    )
+    currency.transfer(amount=100, to="delegator", signer="founder")
+    currency.approve(amount=100, to="validators", signer="delegator")
+    validators.delegate(validator=NODE1, amount=100, signer="delegator")
+    validators.propose_vote(
+        type_of_vote="update_policy", arg={"min_total_bond": 100}, signer=NODE1
+    )
+    assert (
+        validators.vote(proposal_id=1, vote="yes", signer=NODE2)["status"] == "approved"
+    )
+
+
+@pytest.mark.parametrize("bond", [True, -1])
+def test_manual_genesis_rejects_bad_bond(client, bond):
+    with pytest.raises(AssertionError, match="Invalid genesis self bond"):
+        _deploy(client, genesis_self_bonds={NODE1: bond, NODE2: 10})
+
+
+def test_manual_rehearsal_exemption_rejects_multiple_members(client):
+    with pytest.raises(AssertionError, match="one unfunded node"):
+        _deploy(client, allow_unbonded_rehearsal=True, min_self_bond=10)

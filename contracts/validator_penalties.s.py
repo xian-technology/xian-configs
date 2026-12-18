@@ -1,4 +1,4 @@
-"""Bounded unbond timing and penalties; validators owns all stake writes."""
+"""Validator checks, read models and bounded penalty jobs. Only validators writes stake."""
 
 time_anchor_counter = Variable()
 time_anchor_head = Variable()
@@ -539,6 +539,7 @@ def describe_validator(account: str, derived: dict):
         "account": account,
         "status": stored_value(view_statuses[account], ""),
         "active": derived["active"],
+        "meets_min_bonds": derived["meets_min_bonds"],
         "jailed": view_jailed[account] == True,
         "jail_reason": stored_value(view_jail_reasons[account], ""),
         "last_jailed_at": view_last_jailed_at[account],
@@ -582,3 +583,228 @@ def describe_validator(account: str, derived: dict):
         "joined_at": view_joined_at[account],
         "left_at": view_left_at[account],
     }
+
+
+def is_number(value: Any):
+    return isinstance(value, (int, decimal)) and isinstance(value, bool) == False
+
+
+def validate_non_empty_string(value: Any, label: str):
+    assert isinstance(value, str), label + " must be a string."
+    assert value != "", label + " must be non-empty."
+
+
+def validate_optional_string(value: Any, label: str):
+    if value is not None:
+        assert isinstance(value, str), label + " must be a string."
+
+
+def validate_object_argument(arg: Any, allowed_keys: list, required_keys: list):
+    assert isinstance(arg, dict), "Vote argument must be an object."
+    for key in arg:
+        assert key in allowed_keys, "Unexpected vote argument field."
+    for key in required_keys:
+        assert arg.get(key) is not None, "Missing vote argument field."
+
+
+POLICY_CHOICES = {
+    "selection_mode": ["manual", "auto_top_n", "hybrid"],
+    "power_mode": ["equal", "requested", "stake_weighted"],
+}
+
+
+def validate_policy_value(key: str, value: Any, limits: dict):
+    if key in POLICY_CHOICES:
+        assert value in POLICY_CHOICES[key], "Bad " + key + "."
+        return
+    if key == "slash_destination":
+        validate_non_empty_string(value, key)
+        importlib.import_module("currency").validate_account(account=value)
+        return
+    bounds = limits.get(key)
+    if bounds is None:
+        assert isinstance(value, bool), key + " must be boolean."
+        return
+    assert is_integer(value), key + " must be an integer."
+    assert value >= bounds[0], key + " is below its minimum."
+    assert bounds[1] is None or value <= bounds[1], key + " is above its maximum."
+
+
+@export
+def validate_policy(values: Any, keys: list, limits: dict):
+    require_validators()
+    validate_object_argument(values, keys, [])
+    assert len(values) > 0, "Policy update must not be empty."
+    for key in values:
+        validate_policy_value(key, values[key], limits)
+
+
+@export
+def validate_vote(type_of_vote: str, arg: Any, recovery: list):
+    require_validators()
+    if type_of_vote in ["add_member", "remove_member", "unjail_member"]:
+        validate_non_empty_string(arg, "Member")
+    if type_of_vote == "jail_member":
+        validate_object_argument(arg, ["member", "reason"], ["member"])
+        member = arg["member"]
+        validate_non_empty_string(member, "Member")
+        validate_optional_string(arg.get("reason"), "Reason")
+        assert arg.get("reason") != "downtime", "The downtime reason is reserved."
+
+    if type_of_vote == "slash_member":
+        validate_object_argument(
+            arg,
+            ["member", "slash_bps", "reason", "infraction_height"],
+            ["member", "slash_bps"],
+        )
+        member = arg["member"]
+        slash_bps = arg["slash_bps"]
+        infraction_height = arg.get("infraction_height")
+        validate_non_empty_string(member, "Member")
+        assert is_integer(slash_bps), "Slash bps must be an integer."
+        validate_optional_string(arg.get("reason"), "Reason")
+        if infraction_height is not None:
+            assert is_integer(infraction_height), (
+                "Infraction height must be an integer."
+            )
+            assert infraction_height >= 0, "Infraction height < 0"
+        assert slash_bps > 0, "Slash bps <= 0"
+        assert slash_bps <= 10000, "Slash bps > 10000"
+
+    if type_of_vote == "set_member_power":
+        validate_object_argument(arg, ["member", "power"], ["member", "power"])
+        member = arg["member"]
+        power = arg["power"]
+        validate_non_empty_string(member, "Member")
+        assert is_integer(power), "Power must be an integer."
+        assert power > 0, "Power <= 0"
+
+    if type_of_vote == "change_registration_fee":
+        assert is_number(arg), "Registration fee must be numeric."
+        assert arg > 0, "Registration fee <= 0"
+
+    if type_of_vote == "reward_change":
+        assert isinstance(arg, list), "Reward split must be a list."
+        assert len(arg) == 4, "Reward split must have 4 values."
+        for value in arg:
+            assert is_number(value), "Reward split values must be numeric."
+            assert value >= 0, "Reward split values must be non-negative."
+        assert sum(arg) == 1, "Reward split must sum to 1."
+
+    if type_of_vote == "dao_payout":
+        validate_object_argument(
+            arg,
+            ["contract_name", "amount", "to"],
+            ["contract_name", "amount", "to"],
+        )
+        validate_non_empty_string(arg["contract_name"], "Contract name")
+        assert importlib.exists(arg["contract_name"]), "DAO contract does not exist."
+        assert is_number(arg["amount"]), "DAO amount must be numeric."
+        assert arg["amount"] > 0, "DAO amount must be positive."
+        validate_non_empty_string(arg["to"], "DAO recipient")
+
+    if type_of_vote == "chi_cost_change":
+        assert is_integer(arg), "Chi cost must be an integer."
+        assert arg > 0, "Chi cost must be positive."
+
+    if type_of_vote == "change_types":
+        assert isinstance(arg, list), "Vote types must be a list."
+        assert len(arg) > 0, "Vote types must not be empty."
+        seen_types = []
+        for vote_type in arg:
+            validate_non_empty_string(vote_type, "Vote type")
+            assert vote_type not in seen_types, "Duplicate vote type."
+            seen_types.append(vote_type)
+        for recovery_vote_type in recovery:
+            assert recovery_vote_type in seen_types, (
+                "Missing recovery vote type: " + recovery_vote_type
+            )
+
+    if type_of_vote == "topic_vote":
+        validate_object_argument(arg, ["topic"], ["topic"])
+        validate_non_empty_string(arg["topic"], "Topic")
+
+
+MAX_UNBOND_PAGE_SIZE = 100
+
+
+def unbond_ids(kind: str, account: str):
+    result = []
+    current = unbond_heads[kind, account]
+    while current is not None:
+        result.append(current)
+        current = unbond_links[kind, current, "next"]
+    return result
+
+
+@export
+def get_pending_unbond_ids(owner: str):
+    return unbond_ids("owner", owner)
+
+
+@export
+def get_pending_unbond_page(
+    owner: str, cursor: int = None, limit: int = MAX_UNBOND_PAGE_SIZE
+):
+    assert is_integer(limit) and limit > 0 and limit <= MAX_UNBOND_PAGE_SIZE, (
+        "Invalid page size."
+    )
+    current = unbond_heads["owner", owner]
+    if cursor is not None:
+        assert is_integer(cursor) and cursor > 0, "Invalid unbond cursor."
+        record = unbonds[cursor]
+        assert (
+            record is not None
+            and record["owner"] == owner
+            and record["claimed"] == False
+        ), "Invalid or stale unbond cursor."
+        current = cursor
+    records = []
+    while current is not None and len(records) < limit:
+        record = unbonds[current]
+        record["unbond_id"] = current
+        records.append(record)
+        current = unbond_links["owner", current, "next"]
+    return {"unbonds": records, "next_cursor": current}
+
+
+@export
+def policy_fits_members(changes: dict, members: list):
+    require_validators()
+    mode = changes.get("selection_mode") or policy_config["selection_mode"]
+    if mode != "manual":
+        return True
+    limit = changes.get("max_validators") or policy_config["max_validators"]
+    if len(members) > limit:
+        return False
+    minimum = changes.get("min_self_bond")
+    total = changes.get("min_total_bond")
+    if minimum is None:
+        minimum = policy_config["min_self_bond"]
+    if total is None:
+        total = policy_config["min_total_bond"]
+    for member in members:
+        bond = self_bonds[member] or 0
+        if bond < minimum or bond + (delegated[member] or 0) < total:
+            return False
+    return True
+
+
+@export
+def validate_genesis_stake(nodes: list, bonds: dict, rehearsal: bool):
+    require_validators()
+    assert isinstance(rehearsal, bool), "Invalid rehearsal flag."
+    if rehearsal:
+        assert len(nodes) == 1 and bonds is None, "Rehearsal requires one unfunded node."
+    if bonds is None:
+        return
+    assert len(bonds) == len(nodes), "Invalid genesis bond roster."
+    escrow = 0
+    for node in nodes:
+        bond = bonds.get(node)
+        assert is_integer(bond) and bond >= 0, "Invalid genesis self bond."
+    for member in bonds:
+        assert member in nodes, "Invalid genesis bond roster."
+        escrow += bonds[member]
+    balance = importlib.import_module("currency").balance_of(address="validators")
+    assert balance == escrow, "Genesis escrow mismatch."

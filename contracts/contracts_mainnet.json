@@ -75,6 +75,7 @@
         "genesis_nodes": [
           "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
         ],
+        "allow_unbonded_rehearsal": true,
         "genesis_powers": {
           "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": 10
         },

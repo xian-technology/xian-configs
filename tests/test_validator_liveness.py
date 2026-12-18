@@ -38,6 +38,12 @@ def _submit(client, name, args=None):
 
 def _deploy(client, nodes=4, **policy):
     currency = _submit(client, "currency", {"vk": "founder"})
+    if "genesis_self_bonds" in policy:
+        currency.transfer(
+            amount=sum(policy["genesis_self_bonds"].values()),
+            to="validators",
+            signer="founder",
+        )
     for name in ("dao", "rewards"):
         _submit(client, name)
     _submit(client, "chi_cost", {"initial_rate": 20})
@@ -105,7 +111,7 @@ def test_a_configured_downtime_slash_is_applied(client):
 
 
 def test_no_one_is_jailed_while_a_third_of_the_power_is_absent(client):
-    _, validators = _deploy(client, nodes=6, downtime_jail_blocks=2)
+    _, validators = _deploy(client, nodes=6, max_validators=6, downtime_jail_blocks=2)
     for block in range(1, 5):
         _record(validators, NODES[:2], block)  # 2 of 6 = 1/3: not more
 
@@ -193,6 +199,8 @@ def test_re_entry_requires_the_minimum_stake(client):
         nodes=5,
         downtime_jail_blocks=1,
         downtime_unjail_cooldown_hours=0,
+        genesis_self_bonds={node: 50 for node in NODES[:5]},
+        downtime_slash_bps=10000,
         min_self_bond=50,
         min_total_bond=50,
     )
@@ -509,3 +517,18 @@ def test_governance_cannot_give_a_jail_the_reserved_downtime_reason(client):
             arg={"member": NODES[0], "reason": "downtime"},
             signer=NODES[1],
         )
+
+
+def test_downtime_does_not_authorize_an_increase_in_voting_power(client):
+    _, validators = _deploy(
+        client,
+        power_mode="requested",
+        downtime_jail_blocks=1,
+        downtime_unjail_cooldown_hours=0,
+        max_new_power_bps=10000,
+    )
+    _jail_for_downtime(validators, NODES[0], 1)
+    with pytest.raises(AssertionError, match="Jailed"):
+        validators.update_registration(requested_validator_power=999, signer=NODES[0])
+    _unjail(validators, NODES[0], 2)
+    assert validators.member_weight(account=NODES[0]) == 10

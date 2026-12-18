@@ -19,8 +19,11 @@
 - The `validators` constructor args in those bundles must pin the full shipped
   validator policy surface explicitly rather than relying on contract defaults.
 - Every bundle deploys `validator_penalties` before `validators`. The coordinator
-  owns bounded penalty progress and unbond summary indexes; `validators` retains
-  all stake and currency-write authority. Standalone harnesses must deploy both.
+  tracks bounded penalty jobs, serves unbond views and validates proposal
+  arguments and genesis escrow. Only `validators` changes membership, stake
+  and currency balances. Standalone harnesses must deploy both in order.
+  The launch policy suite reserves at least 44 KiB below the 1 MiB compiled
+  IR limit for each contract.
 - `mainnet_allocations.json` is the source file for mainnet currency genesis
   balances. Run `../scripts/sync-mainnet-allocations.py` after editing it, then
   validate with `../scripts/validate-manifests.py`. Each holder appears once,

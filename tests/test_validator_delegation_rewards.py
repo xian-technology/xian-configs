@@ -55,6 +55,7 @@ class Chain:
             {
                 "genesis_nodes": nodes,
                 "genesis_registration_fee": 1000,
+                "power_mode": "requested",
                 "genesis_powers": powers or {node: 10 for node in nodes},
                 "genesis_reward_keys": {node: _operator(node) for node in nodes},
                 "max_commission_bps": max_commission_bps,

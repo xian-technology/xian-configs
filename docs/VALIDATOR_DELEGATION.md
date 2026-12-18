@@ -53,7 +53,7 @@ The canonical contract source remains
 The validator policy contract must support the following modes:
 
 - `manual`
-  Active validators are changed through governance votes.
+  Governance admits candidates. Bond floors and jail rules remain active.
 - `auto_top_n`
   Active validators are the top `N` eligible validators by total bonded stake.
 - `hybrid`
@@ -211,11 +211,12 @@ Validators provide:
 
 ### Activation
 
-- `manual`: activation happens through governance. An `add_member` proposal
-  records the candidate's requested power (default `10`) when it is created as
-  `member_power`; activation uses that value even if the candidate edits its
-  registration while the vote is open. Later changes go through
-  `set_member_power`.
+- `manual` admits candidates by vote. An `add_member` vote snapshots the
+  requested power in `member_power`. Only `requested` mode uses this number
+  as active power. An edit during voting cannot change the approved request.
+  The candidate must meet both bond floors, have no pending penalty and have
+  a seat available when voting opens and when it closes. Concurrent votes
+  cannot allocate the same seat twice.
 - `auto_top_n`: activation happens through epoch rebalance when the validator is
   eligible and ranked in the top `N`.
 - `hybrid`: governance approves eligibility, epoch rebalance chooses top `N`.
@@ -269,7 +270,7 @@ jailed while more than a third of the active power is absent, nor the last
 active validator. The validator lifts a downtime jail itself with `unjail()`
 after `downtime_unjail_cooldown_hours`. Downtime is not malicious, so the validator's minimum stake must hold, and if a seat is free it re-enters the
 active set at once (in every selection mode, `manual` included) with its
-requested power (`manual`) or its selection power (automatic modes) and a
+configured selection power and a
 fresh missed-block count. The re-entry counts against the same
 `max_new_power_bps` budget as the epoch's rebalance newcomers: when the
 newcomers admitted in the current selection epoch (rebalance interval) would
@@ -593,21 +594,20 @@ Selection output:
 A single validator's power is capped at `10^12` (`MAX_VALIDATOR_POWER`):
 requested power at registration, `update_registration`, genesis powers and
 `set_member_power` reject larger values, and stake-weighted power is clamped.
-Every power change also checks that the active total stays within CometBFT's
-`MaxTotalVotingPower` (`MaxInt64 / 8`), so no selection can produce a validator
-update that consensus rejects.
+At most 64 accounts can participate, so even at this cap the total stays
+below the consensus limit. Manual stake-weighted power follows live stake,
+including delegations and penalties, with a minimum power of one.
 
-The recommended rollout mode for automatic selection is `equal`. Manual
-admission uses the requested power captured in the `add_member` proposal.
-Review its `member_power` before voting. A `set_member_power` vote that
-reaches threshold after the target becomes inactive is rejected.
+Use `equal` during rollout. It sets every active weight to 10. Only
+`requested` mode permits `set_member_power`. A vote becomes stale if the
+target leaves or the mode changes before approval. A jailed validator cannot
+edit its requested power before returning from downtime.
 
 ## Mainnet Prepared Profile
 
 `contracts/contracts_mainnet.json` pins the launch policy:
 
-- `selection_mode = "manual"`: the active set changes only through
-  governance votes
+- `selection_mode = "manual"`: governance controls admissions
 - `max_validators = 13`
 - `power_mode = "equal"`
 - `rebalance_interval = 720`
@@ -620,11 +620,22 @@ reaches threshold after the target becomes inactive is rejected.
 - `max_new_power_bps = 2000`, `downtime_jail_blocks = 500`,
   `downtime_slash_bps = 0`, `downtime_unjail_cooldown_hours = 24`
 
-The minimum stake applies in every mode: an `add_member` proposal (manual or
-hybrid) is refused, and an open one rejected at finalization, when the
-candidate's self bond or total bond is below the minimum; automatic selection
-skips such accounts. The genesis validator starts without a bond; the
-minimum applies to it only once selection becomes automatic.
+For a funded genesis, supply `genesis_self_bonds` with exactly one
+nonnegative whole-XIAN amount per validator. Allocate that exact sum to
+`validators` through the currency genesis balances. Each manual validator
+must cover both minimums with its own bond at genesis. The unfunded single
+node in the draft uses `allow_unbonded_rehearsal`. Remove this flag and
+reconcile the allocation ledger before finalizing. Final validation rejects
+an unfunded roster.
+
+Manual validators must keep both bond floors until exit, including while
+leaving. A self-withdrawal below either floor fails atomically. Delegators
+can still withdraw. A shortfall from withdrawal or slashing moves the
+validator to approved, inactive status when live stake changes, even during
+a multi-block penalty. After a top-up, readmission needs another vote.
+If the sole member falls short, `get_validator` reports `meets_min_bonds`
+as false. Restore the missing collateral or vote in a funded replacement.
+Admission replaces that member atomically, even with a one-seat cap.
 
 The churn limit counts every newcomer a rebalance admits, whether it fills an
 empty seat or replaces an incumbent, so no rebalance can hand most of the set
@@ -650,8 +661,10 @@ fees) hold 12 of 13 seats after 12 epochs. Into a full set they must outbond
 an incumbent by `min_bond_margin_bps`, one per rebalance.
 
 If that rebalance would leave no active validator the vote cannot finalize,
-so a switch can never empty the set. Switching back to `manual` is the same
-vote; the active set then stays as it is.
+so a switch can never empty the set. A switch back to `manual` or a manual policy change
+requires the existing roster to fit the proposed cap and bond floors at
+proposal and approval. The contract recalculates powers when it applies
+the policy.
 
 ## ABCI Integration
 
