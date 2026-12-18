@@ -1307,3 +1307,38 @@ def test_open_membership_votes_obey_current_selection_policy(client, vote_type, 
     assert _validator_power(client, NODE2) == 10
     assert validators.get_validator(account=CANDIDATE)["status"] == "pending"
     assert validators.get_validator(account=CANDIDATE)["jailed"] == (vote_type == "unjail_member")
+
+
+@pytest.mark.parametrize("status", ["rejected", "expired"])
+def test_unscheduled_patch_tracks_terminal_proposal(client, status):
+    _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    governance = submit_contract(
+        client,
+        "governance",
+        "governance.s.py",
+        {"membership_contract_name": "validators"},
+    )
+    environment = {"now": Datetime(2026, 1, 1), "block_num": 10}
+    governance.propose_state_patch(
+        patch_id="reviewed-patch",
+        bundle_hash="a" * 64,
+        activation_height=30,
+        signer=NODE1,
+        environment=environment,
+    )
+    if status == "rejected":
+        result = governance.vote(
+            proposal_id=1, support=False, signer=NODE2, environment=environment
+        )
+    else:
+        result = governance.expire_proposal(
+            proposal_id=1,
+            signer=NODE2,
+            environment={"now": Datetime(2026, 3, 1), "block_num": 31},
+        )
+    assert result["status"] == status
+    assert governance.get_patch(patch_id="reviewed-patch")["status"] == status
+    assert client.raw_driver.get("governance.patches:reviewed-patch:status") == status
+    assert (
+        client.raw_driver.get("governance.scheduled_patches:30:reviewed-patch") is None
+    )

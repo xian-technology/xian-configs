@@ -275,11 +275,18 @@ def maybe_finalize(proposal_id: int):
 
     remaining_weight = total_weight - yes_weight - no_weight
     if yes_weight + remaining_weight < required_weight:
-        proposals[proposal_id, "status"] = STATUS_REJECTED
+        close_proposal(proposal_id, STATUS_REJECTED)
+
+
+def close_proposal(proposal_id: int, status: str):
+    proposals[proposal_id, "status"] = status
+    if proposals[proposal_id, "kind"] == KIND_STATE_PATCH:
+        patch_id = proposals[proposal_id, "patch_id"]
+        patches[patch_id, "status"] = status
 
 
 def approve_proposal(proposal_id: int):
-    proposals[proposal_id, "status"] = STATUS_APPROVED
+    close_proposal(proposal_id, STATUS_APPROVED)
     proposals[proposal_id, "approved_at"] = now
     ProposalApprovedEvent(
         {
@@ -299,7 +306,6 @@ def approve_proposal(proposal_id: int):
 def approve_state_patch(proposal_id: int):
     patch_id = proposals[proposal_id, "patch_id"]
     activation_height = proposals[proposal_id, "activation_height"]
-    patches[patch_id, "status"] = STATUS_APPROVED
     patches[patch_id, "approved_at"] = now
     scheduled_patches[activation_height, patch_id] = True
 
@@ -436,7 +442,7 @@ def expire_proposal(proposal_id: int):
     assert proposals[proposal_id, "kind"], "Proposal does not exist."
     assert proposals[proposal_id, "status"] == STATUS_PENDING, "Proposal is not pending."
     assert now >= proposals[proposal_id, "expires_at"], "Proposal has not expired."
-    proposals[proposal_id, "status"] = STATUS_EXPIRED
+    close_proposal(proposal_id, STATUS_EXPIRED)
     proposals[proposal_id, "expired_at"] = now
     return get_proposal(proposal_id)
 
