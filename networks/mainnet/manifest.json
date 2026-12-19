@@ -14,7 +14,7 @@
   "fee_policy": {
     "tx_fee_mode": "paid_metered",
     "max_tx_chi": 200000,
-    "max_block_chi": 500000
+    "max_block_chi": 1500000
   },
   "genesis_build": {
     "status": "draft-rehearsal",

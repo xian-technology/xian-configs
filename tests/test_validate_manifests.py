@@ -18,7 +18,7 @@ SPEC.loader.exec_module(validate_manifests)
 CANONICAL = {
     "tx_fee_mode": "paid_metered",
     "max_tx_chi": 200000,
-    "max_block_chi": 500000,
+    "max_block_chi": 1500000,
 }
 
 
@@ -31,6 +31,12 @@ def _manifest_with(tmp_path: Path, fee_policy) -> Path:
     path = tmp_path / "manifest.json"
     path.write_text(json.dumps(manifest))
     return path
+
+
+@pytest.mark.parametrize("network", ["local", "mainnet"])
+def test_bundled_networks_pin_the_launch_fee_policy(network):
+    path = ROOT / "networks" / network / "manifest.json"
+    assert json.loads(path.read_text())["fee_policy"] == CANONICAL
 
 
 def test_a_canonical_pinned_fee_policy_is_accepted(tmp_path):
