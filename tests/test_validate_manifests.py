@@ -18,7 +18,7 @@ SPEC.loader.exec_module(validate_manifests)
 CANONICAL = {
     "tx_fee_mode": "paid_metered",
     "max_tx_chi": 200000,
-    "max_block_chi": 1500000,
+    "max_block_chi": 3000000,
 }
 
 
