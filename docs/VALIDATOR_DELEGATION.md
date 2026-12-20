@@ -21,7 +21,7 @@ The canonical contract source remains
   jail after withdrawal or removal clears the jail, but requires a fresh paid
   registration before the account can become a validator again.
 - ABCI reads `validators.active_validators` and optional
-  `validators.powers:<vk>` to build CometBFT validator updates.
+  `validators.powers:<vk>` to build validator updates.
 - Fee rewards are computed by the block executor (vm-core `tx_rewards`): each
   active validator's allotment (by `powers`) pays its operator reward key and
   credits its delegation pool; delegators are paid lazily by the contract
@@ -45,7 +45,7 @@ The canonical contract source remains
 
 - Evidence-driven slashing triggers.
 - Jailing with evidence integration.
-- Stake-weighted CometBFT voting power.
+- Stake-weighted consensus voting power.
 - Per-block validator-set churn.
 
 ## Operating Modes
@@ -84,8 +84,6 @@ The contract must expose on-chain configuration for:
 - `slash_destination`
 - `duplicate_vote_slash_bps`
 - `duplicate_vote_jail`
-- `light_client_attack_slash_bps`
-- `light_client_attack_jail`
 - `max_new_power_bps`
 - `downtime_jail_blocks`
 - `downtime_slash_bps`
@@ -101,8 +99,6 @@ Recommended defaults:
 - `slash_destination = "dao"` until a burn or community-pool path is introduced
 - `duplicate_vote_slash_bps = 500`
 - `duplicate_vote_jail = True`
-- `light_client_attack_slash_bps = 1000`
-- `light_client_attack_jail = True`
 
 Implementation note for the current contract:
 
@@ -122,7 +118,7 @@ Implementation note for the current ABCI runtime:
   computed for the block
 - its result is included in the block fingerprint so an otherwise empty block
   still changes app hash when validator state changes
-- `finalize_block` also consumes CometBFT `misbehavior` entries and routes them
+- `finalize_block` also consumes duplicate-vote proofs and routes them
   through an internal `validators.apply_evidence_penalty(...)` call before
   rewards and validator updates are computed
 
@@ -194,10 +190,10 @@ remain distinct from validator self-bond used for delegation math.
 `register(...)` creates a validator candidate entry and locks the registration
 bond. Registration does not make a validator active by itself.
 
-The validator account key is the signing account and becomes the CometBFT
-consensus key. It must be the canonical lowercase 64-hex public key: hex-case
-variants verify with the same key but are distinct account strings, so
-`register()` and genesis `genesis_nodes` reject anything else.
+The validator account must be a canonical lowercase 64-hex public key.
+When the network declares separate ML-DSA-65 consensus keys, registration
+also requires the consensus public key and proof of possession described
+in [Validator and account keys](../contracts/README.md#validator-and-account-keys).
 
 Validators provide:
 
@@ -260,33 +256,9 @@ an approved candidate state and a later `add_member` vote reactivates it. In
 automatic modes, unjailing is followed by a forced rebalance so the validator
 can re-enter the active set if it is otherwise eligible.
 
-Downtime jailing needs no vote. FinalizeBlock passes the active validators
-absent from the decided last commit to `record_liveness(absent)` (a system
-transaction that runs only when someone is absent or a count is open); a
-signature or nil vote resets a validator's `missed_blocks`, and at
-`downtime_jail_blocks` consecutive misses the validator is jailed through the
-evidence penalty path (infraction `DOWNTIME`, `downtime_slash_bps`). Nobody is
-jailed while more than a third of the active power is absent, nor the last
-active validator. The validator lifts a downtime jail itself with `unjail()`
-after `downtime_unjail_cooldown_hours`. Downtime is not malicious, so the validator's minimum stake must hold, and if a seat is free it re-enters the
-active set at once (in every selection mode, `manual` included) with its
-configured selection power and a
-fresh missed-block count. The re-entry counts against the same
-`max_new_power_bps` budget as the epoch's rebalance newcomers: when the
-newcomers admitted in the current selection epoch (rebalance interval) would
-then exceed the cap, `unjail()` is refused ("retry next epoch") and the
-validator stays jailed until it calls again in a later epoch. Without a free
-seat the jail is lifted and the validator waits as an approved candidate.
-Evidence and governance jails keep their path: governance lifts them, and the
-validator returns as an approved candidate (re-added by `add_member` in
-`manual` mode, re-selected by the next rebalance otherwise). A governance `jail_member` cannot use the reason `downtime`, which marks a
-runtime downtime jail.
-
-With equal power and the 20% cap a validator re-enters directly only into a
-set of at least four active validators (its 10 of 50 power is the cap); in a
-smaller set `unjail()` keeps refusing, and governance lifts the jail with
-`unjail_member` and re-adds the validator with `add_member` (governance is
-not capped).
+Automatic downtime penalties are disabled on Malachite. The node does not
+call the contract's `record_liveness` entrypoint. Governance can still jail
+or release a validator through the ordinary voting process.
 
 Newcomers admitted by an automatic rebalance (empty seats and replacements)
 hold at most `max_new_power_bps` of the new set's power together, so even a
@@ -370,17 +342,7 @@ Observability:
 
 ### Evidence-Driven Penalties
 
-ABCI can now turn CometBFT `FinalizeBlock.misbehavior` entries into internal
-penalty calls.
-
-Current supported evidence types:
-
-- `DUPLICATE_VOTE`
-- `LIGHT_CLIENT_ATTACK`
-
-Current runtime flow:
-
-1. `finalize_block` receives `misbehavior` entries from CometBFT.
+1. Malachite passes verified duplicate-vote evidence to `finalize_block`.
 2. ABCI resolves the misbehaving validator through the persistent consensus
    address-to-key mapping, including validators that have left the active set.
 3. ABCI computes a deterministic `evidence_id` and calls
@@ -397,8 +359,6 @@ Current policy controls:
 
 - `duplicate_vote_slash_bps`
 - `duplicate_vote_jail`
-- `light_client_attack_slash_bps`
-- `light_client_attack_jail`
 
 The current defaults are intentionally conservative placeholders, not final
 governance recommendations.
@@ -408,22 +368,18 @@ governance recommendations.
 `unbonding_period_days` accepts integers from `0` through `106750`. Constructor
 and governance proposals reject booleans, fractional values, negative periods
 and larger integers before they can become committed policy. The upper bound
-keeps the unbond period plus one day inside CometBFT's signed-int64 nanosecond
+keeps the unbond period plus one day inside the signed-int64 nanosecond
 duration range.
 
 The node derives a target evidence duration of
 `(unbonding_period_days + 1) * 86400 * 10^9` nanoseconds. Its committed
-`__evidence_policy` record preserves the complete Comet evidence parameters and
+`__evidence_policy` record preserves the evidence parameters and
 only increases the active duration and target. Fresh genesis starts at the
 target; subsequent growth advances with elapsed chain time so the historical
 expiry cutoff never moves backward and previously expired proof is not
 readmitted. The configured block-age limit and evidence-byte capacity are
 retained. The canonical mainnet's 14-day unbond policy therefore starts with
 at least 15 days of evidence retention.
-
-CometBFT expires evidence only after both its time and block-age limits have
-been exceeded. The duration bound covers the unbond period independently of
-block rate; an idle empty-block interval is not a minimum block time.
 
 Policy reductions do not shorten existing unbond records or evidence retention.
 The node must capture successful intermediate increases within a block as well
@@ -585,7 +541,7 @@ Selection output:
 `power_mode` values:
 
 - `equal`
-  Every active validator receives the same CometBFT power.
+  Every active validator receives the same consensus power.
 - `requested`
   Each active validator receives its configured `requested_power`.
 - `stake_weighted`
@@ -671,7 +627,7 @@ the policy.
 ABCI integration requirements:
 
 - `validators.active_validators` is the active validator list
-- `validators.powers:<vk>` is the effective CometBFT power source
+- `validators.powers:<vk>` is the effective consensus power source
 - `validators.reward_keys:<vk>` is the operator reward key source
 
 The fee reward path uses the Rust block executor:
@@ -746,7 +702,7 @@ Governance vote types should eventually include:
 
 - `active_validators` contains no duplicates and is never empty.
 - `0 < powers[v] <= 10^12` for active validators, and their sum stays within
-  CometBFT `MaxTotalVotingPower`.
+  `MAX_TOTAL_VOTING_POWER`.
 - Every active validator has `status == active`.
 - No jailed validator appears in `active_validators`.
 - `powers[v] == 0` for inactive validators.
@@ -781,5 +737,4 @@ Governance vote types should eventually include:
 
 - Confirm the default evidence penalty table through governance.
 - Review performance protections for large delegator sets.
-- Expand evidence coverage if CometBFT delivers additional misbehavior types.
 - Revisit stake-weighted consensus power if required.

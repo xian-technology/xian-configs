@@ -32,8 +32,6 @@ REQUIRED_VALIDATORS_CONSTRUCTOR_ARGS = (
     "slash_destination",
     "duplicate_vote_slash_bps",
     "duplicate_vote_jail",
-    "light_client_attack_slash_bps",
-    "light_client_attack_jail",
     "max_new_power_bps",
     "downtime_jail_blocks",
     "downtime_slash_bps",
@@ -68,10 +66,7 @@ try:
     from xian.account_registry import validate_account_genesis
     from xian.genesis_builder import build_bundle_network_genesis
     from xian.node_setup import genesis_sha256
-    from xian_cli.models import (
-        read_network_manifest,
-        read_network_template,
-    )
+    from xian_cli.models import read_network_manifest
 except ModuleNotFoundError as exc:
     raise SystemExit(
         "xian-cli must be installed in the current environment; run this "
@@ -385,8 +380,6 @@ def validate_contract_bundles() -> None:
                 "slash_destination": "dao",
                 "duplicate_vote_slash_bps": 500,
                 "duplicate_vote_jail": True,
-                "light_client_attack_slash_bps": 1000,
-                "light_client_attack_jail": True,
                 "max_new_power_bps": 2000,
                 "downtime_jail_blocks": 500,
                 "downtime_slash_bps": 0,
@@ -666,14 +659,6 @@ def validate_network_manifests() -> None:
 def main() -> int:
     verify_token_factory_artifacts()
     validate_network_manifests()
-
-    template_paths = sorted((REPO_ROOT / "templates").glob("*.json"))
-    if not template_paths:
-        raise SystemExit("no canonical templates found under templates/")
-
-    for template_path in template_paths:
-        read_network_template(template_path)
-        print(f"validated {template_path.relative_to(REPO_ROOT)}")
 
     validate_contract_bundles()
 

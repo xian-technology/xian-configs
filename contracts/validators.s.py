@@ -114,7 +114,6 @@ DEFAULT_MAX_ACTIVE_SET_CHURN = 1
 DEFAULT_MIN_BOND_MARGIN_BPS = 0
 DEFAULT_SLASH_DESTINATION = "dao"
 DEFAULT_DUPLICATE_VOTE_SLASH_BPS = 500
-DEFAULT_LIGHT_CLIENT_ATTACK_SLASH_BPS = 1000
 SYSTEM_EVIDENCE_CALLER = "__evidence_penalty_driver__"
 SYSTEM_LIVENESS_CALLER = "__liveness_driver__"
 # Newcomers a rebalance admits may hold at most this share of the new set's
@@ -123,10 +122,10 @@ DEFAULT_MAX_NEW_POWER_BPS = 2000
 DEFAULT_DOWNTIME_JAIL_BLOCKS = 500
 DEFAULT_DOWNTIME_SLASH_BPS = 0
 DEFAULT_DOWNTIME_UNJAIL_COOLDOWN_HOURS = 24
-# A single validator's power stays far below CometBFT's total limit, so even a
+# A single validator's power stays far below the total voting limit, so even a
 # very large set cannot overflow consensus; the total is still checked.
 MAX_VALIDATOR_POWER = 1000000000000
-# CometBFT MaxTotalVotingPower: MaxInt64 / 8.
+# Reserve headroom for quorum calculations (MaxInt64 / 8).
 MAX_TOTAL_VOTING_POWER = 1152921504606846975
 # Added to a reward debt so a holder is never paid a rounding unit it did
 # not earn: payouts then never exceed the pool (validators docs, rewards).
@@ -265,8 +264,6 @@ def seed(
     slash_destination: str = DEFAULT_SLASH_DESTINATION,
     duplicate_vote_slash_bps: int = DEFAULT_DUPLICATE_VOTE_SLASH_BPS,
     duplicate_vote_jail: bool = True,
-    light_client_attack_slash_bps: int = DEFAULT_LIGHT_CLIENT_ATTACK_SLASH_BPS,
-    light_client_attack_jail: bool = True,
     max_new_power_bps: int = DEFAULT_MAX_NEW_POWER_BPS,
     downtime_jail_blocks: int = DEFAULT_DOWNTIME_JAIL_BLOCKS,
     downtime_slash_bps: int = DEFAULT_DOWNTIME_SLASH_BPS,
@@ -303,8 +300,6 @@ def seed(
         "slash_destination": slash_destination,
         "duplicate_vote_slash_bps": duplicate_vote_slash_bps,
         "duplicate_vote_jail": duplicate_vote_jail,
-        "light_client_attack_slash_bps": light_client_attack_slash_bps,
-        "light_client_attack_jail": light_client_attack_jail,
         "max_new_power_bps": max_new_power_bps,
         "downtime_jail_blocks": downtime_jail_blocks,
         "downtime_slash_bps": downtime_slash_bps,
@@ -530,8 +525,6 @@ POLICY_KEYS = [
     "slash_destination",
     "duplicate_vote_slash_bps",
     "duplicate_vote_jail",
-    "light_client_attack_slash_bps",
-    "light_client_attack_jail",
     "max_new_power_bps",
     "downtime_jail_blocks",
     "downtime_slash_bps",
@@ -553,8 +546,6 @@ POLICY_DEFAULTS = {
     "slash_destination": DEFAULT_SLASH_DESTINATION,
     "duplicate_vote_slash_bps": DEFAULT_DUPLICATE_VOTE_SLASH_BPS,
     "duplicate_vote_jail": True,
-    "light_client_attack_slash_bps": DEFAULT_LIGHT_CLIENT_ATTACK_SLASH_BPS,
-    "light_client_attack_jail": True,
     "max_new_power_bps": DEFAULT_MAX_NEW_POWER_BPS,
     "downtime_jail_blocks": DEFAULT_DOWNTIME_JAIL_BLOCKS,
     "downtime_slash_bps": DEFAULT_DOWNTIME_SLASH_BPS,
@@ -572,7 +563,6 @@ POLICY_INT_BOUNDS = {
     "max_active_set_churn": [0, None],
     "min_bond_margin_bps": [0, None],
     "duplicate_vote_slash_bps": [0, 10000],
-    "light_client_attack_slash_bps": [0, 10000],
     "max_new_power_bps": [0, 10000],
     "downtime_jail_blocks": [1, None],
     "downtime_slash_bps": [0, 10000],
@@ -594,8 +584,6 @@ def policy(key: str):
 def evidence_slash_bps(infraction_type: str):
     if infraction_type == "DUPLICATE_VOTE":
         return policy("duplicate_vote_slash_bps")
-    if infraction_type == "LIGHT_CLIENT_ATTACK":
-        return policy("light_client_attack_slash_bps")
     if infraction_type == "DOWNTIME":
         return policy("downtime_slash_bps")
     return 0
@@ -606,8 +594,6 @@ def evidence_should_jail(infraction_type: str):
         return True
     if infraction_type == "DUPLICATE_VOTE":
         return policy("duplicate_vote_jail")
-    if infraction_type == "LIGHT_CLIENT_ATTACK":
-        return policy("light_client_attack_jail")
     return False
 
 
@@ -2126,9 +2112,7 @@ def apply_evidence_penalty(
     evidence_height: int = None,
 ):
     assert ctx.caller == SYSTEM_EVIDENCE_CALLER, "Driver only."
-    assert (
-        infraction_type == "DUPLICATE_VOTE" or infraction_type == "LIGHT_CLIENT_ATTACK"
-    ), "Bad infraction."
+    assert infraction_type == "DUPLICATE_VOTE", "Bad infraction."
     assert has_validator_history(member), "Unknown validator."
 
     return apply_evidence_penalty_internal(

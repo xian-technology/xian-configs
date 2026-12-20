@@ -22,10 +22,8 @@
   not a node default. `scripts/validate-manifests.py` rejects a manifest
   without them.
 - `genesis_sha256` pins a network's genesis: the SHA-256 of the exact
-  `config/genesis.json` bytes `xian node init` installs (canonical encoding,
-  so `sha256sum <home>/config/genesis.json` on any node prints it). When it is
-  set, `node init`, `network join --init-node`, and the operator bundle refuse
-  any other genesis. Remote deployment checks the prepared node home's genesis
+  `config/genesis.json` bytes in canonical encoding. The operator bundle must
+  match this digest. Remote deployment checks the prepared node home's genesis
   when given the pinned manifest. `scripts/validate-manifests.py` rebuilds the
   bundle genesis and rejects a stale pin. Pin it once a network's genesis is
   fixed. The `local` bundle follows the current contracts and leaves the hash
@@ -44,7 +42,7 @@
   for build inputs; a packaged operator manifest preserves normalized recipe
   fields and does not independently attest the complete toolchain recipe.
 - The `local` bundle serves the single-node dev node and multi-node
-  localnets (including the 5-validator end-to-end and protocol-safety runs,
+  localnets (including the 5-validator end-to-end runs,
   whose genesis sets the localnet's own validators and founder).
 - The `mainnet` draft for `xian-mainnet-1` derives genesis from
   `contracts_mainnet.json`, uses one rehearsal validator and disables private
@@ -59,7 +57,6 @@
 flowchart LR
   Manifest["Network manifest"] --> Genesis["Rendered genesis"]
   Bundle["Contract bundle"] --> Genesis
-  Manifest --> P2P["P2P seeds and snapshots"]
   Manifest --> Runtime["Runtime image provenance"]
   CLI["xian-cli"] --> Manifest
   Deploy["xian-deploy and xian-stack"] --> Manifest

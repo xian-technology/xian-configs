@@ -13,12 +13,10 @@ def _bond(currency, validators, account=NODE, amount=2):
     validators.bond_self(amount=amount, signer=account)
 
 
-def _evidence(
-    validators, evidence_id="first", height=0, kind="DUPLICATE_VOTE", member=NODE
-):
+def _evidence(validators, evidence_id="first", height=0, member=NODE):
     return validators.apply_evidence_penalty(
         member=member,
-        infraction_type=kind,
+        infraction_type="DUPLICATE_VOTE",
         evidence_id=evidence_id,
         evidence_height=height,
         signer="__evidence_penalty_driver__",
@@ -96,17 +94,17 @@ def test_repeated_evidence_is_idempotent_and_later_jobs_compound_prior_results(c
     before = currency.balance_of(address="dao")
     first = _evidence(validators)
     duplicate = _evidence(validators)
-    second = _evidence(validators, evidence_id="second", kind="LIGHT_CLIENT_ATTACK")
+    second = _evidence(validators, evidence_id="second")
 
     assert duplicate["duplicate"] is True
     assert second["slash_result"]["job_id"] == first["slash_result"]["job_id"] + 1
     _drain(client, validators)
 
-    assert currency.balance_of(address="dao") == before + Decimal("0.87")
+    assert currency.balance_of(address="dao") == before + Decimal("0.585")
     assert validators.get_reward_distribution_info(validator=NODE)[
         "self_bond"
-    ] == Decimal("1.71")
-    assert validators.get_pending_unbond(unbond_id=1)["amount"] == Decimal("0.855")
+    ] == Decimal("1.805")
+    assert validators.get_pending_unbond(unbond_id=1)["amount"] == Decimal("0.9025")
     paid = currency.balance_of(address="dao")
     assert (
         client.get_contract_proxy("validator_penalties").process_pending_slashes(
@@ -291,7 +289,7 @@ def test_one_work_budget_is_shared_by_multiple_jobs(chain):
     for _ in range(10):
         validators.undelegate(validator=NODE, amount=Decimal("0.01"), signer=DELEGATOR)
     first = _evidence(validators)
-    second = _evidence(validators, evidence_id="second", kind="LIGHT_CLIENT_ATTACK")
+    second = _evidence(validators, evidence_id="second")
     penalties = client.get_contract_proxy("validator_penalties")
 
     progress = penalties.process_pending_slashes(signer="__penalty_driver__")
@@ -441,7 +439,7 @@ def test_each_committed_batch_conserves_principal_and_reserved_slash(chain):
     for _ in range(7):
         validators.undelegate(validator=NODE, amount=Decimal("0.01"), signer=DELEGATOR)
     first = _evidence(validators)["slash_result"]["job_id"]
-    second = _evidence(validators, evidence_id="second", kind="LIGHT_CLIENT_ATTACK")[
+    second = _evidence(validators, evidence_id="second")[
         "slash_result"
     ]["job_id"]
     penalties = client.get_contract_proxy("validator_penalties")
@@ -544,3 +542,23 @@ def test_full_pool_batched_penalty_and_final_rebalance_fit_the_chi_cap(chain):
     assert len(costs) > 1
     assert coordinator.get_pending_slash_job(job_id=1)["slash_amount"] == Decimal("0.3")
     print(f"full-pool penalty batches={len(costs)} chi={costs}")
+
+
+def test_validator_slash_policy_covers_consensus_and_downtime_only(chain):
+    _, _, validators = chain
+    settings = validators.get_policy_config()
+    assert {key for key in settings if key.endswith("_slash_bps")} == {
+        "duplicate_vote_slash_bps",
+        "downtime_slash_bps",
+    }
+
+
+def test_evidence_driver_cannot_apply_downtime_penalties(chain):
+    _, _, validators = chain
+    with pytest.raises(AssertionError, match="Bad infraction"):
+        validators.apply_evidence_penalty(
+            member=NODE,
+            infraction_type="DOWNTIME",
+            evidence_id="unsupported",
+            signer="__evidence_penalty_driver__",
+        )

@@ -25,14 +25,8 @@
       "publish the approved bootstrap peer addresses",
       "refresh node_release_manifest and image pins from the stable release train",
       "rehearse strict account policy and both disabled legacy verification paths",
-      "pin genesis_sha256 to the final genesis (sha256 of the config/genesis.json that xian node init installs; node init prints it) and publish it through a separate channel"
+      "pin genesis_sha256 to the final config/genesis.json and publish the digest through a separate channel"
     ]
-  },
-  "snapshot_url": null,
-  "snapshot_signing_keys": [],
-  "p2p": {
-    "seeds": [],
-    "persistent_peers": []
   },
   "node_release_manifest": {
     "schema_version": 2,

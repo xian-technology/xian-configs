@@ -1,4 +1,4 @@
-"""Unbond policy must fit Comet's signed-int64 evidence duration plus a day."""
+"""Unbond policy must fit a signed-int64 evidence duration plus a day."""
 
 from datetime import datetime, timedelta
 from decimal import Decimal

@@ -75,7 +75,7 @@ activation height and matching patch bundle.
 A fresh network may supply `genesis_consensus_keys` to the `validators`
 constructor. Supply exactly one lowercase 3,904-character ML-DSA-65 public key
 per genesis member, indexed by the unchanged 64-hex account handle. The node
-must use the same consensus suite and signing keys in CometBFT genesis. The
+must use the same consensus suite and signing keys in the Malachite genesis. The
 canonical local and draft mainnet recipes omit this option.
 
 In that configuration, a new operator calls `validators.register` directly

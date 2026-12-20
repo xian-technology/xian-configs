@@ -13,13 +13,6 @@
     "max_tx_chi": 200000,
     "max_block_chi": 3000000
   },
-  "snapshot_url": null,
-  "p2p": {
-    "seeds": [],
-    "persistent_peers": []
-  },
-  "block_policy_mode": "on_demand",
-  "block_policy_interval": "0s",
   "runtime_features": {
     "zk": false
   }

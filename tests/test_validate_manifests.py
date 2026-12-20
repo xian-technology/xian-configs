@@ -196,8 +196,6 @@ def test_the_checked_in_network_manifests_pass(capsys):
 def test_unreleased_network_recipes_do_not_claim_registry_image_provenance(network):
     path = ROOT / "networks" / network / "manifest.json"
     raw = json.loads(path.read_text())
-    assert "block_policy_mode" not in raw
-    assert "block_policy_interval" not in raw
     manifest = read_network_manifest(path)
     assert manifest["genesis_build"]["status"] == "draft-rehearsal"
     assert manifest["node_image_mode"] == "local_build"
@@ -248,7 +246,7 @@ def test_draft_release_finalization_cannot_omit_release_and_image_pins(
 
 @pytest.mark.parametrize(
     "identity",
-    [{"schema_version": 1}, {"consensus": {"engine": "cometbft"}}],
+    [{"schema_version": 1}, {"consensus": {"engine": "unknown"}}],
 )
 def test_canonical_mainnet_requires_malachite_release_provenance(tmp_path, identity):
     path, draft = _canonical(tmp_path, "mainnet")

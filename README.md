@@ -1,11 +1,8 @@
 # xian-configs
 
 `xian-configs` is the canonical repository for Xian network definitions and
-committed chain assets. It hosts network manifests, genesis files, reusable
-starter templates, and system-level contract assets. Other repos (`xian-cli`,
-`xian-stack`, `xian-deploy`) read from
-this repo as the source of truth for "which networks exist" and "what
-contracts are part of canonical network state".
+committed chain assets. The CLI, stack and deployment tools read its network
+manifests and contract bundles to build a reproducible genesis.
 
 This repo is network-first and asset-centric. It does not contain node
 runtime behavior, image build definitions, or operator command surfaces.
@@ -16,14 +13,6 @@ Use this repo to:
 
 - define or review a network manifest under `networks/`
 - maintain committed contract assets under `contracts/`
-- maintain reusable starter templates under `templates/`
-
-Inspect the canonical templates from `xian-cli`:
-
-```bash
-uv run --project ../xian-cli xian network template list
-uv run --project ../xian-cli xian network template show validator
-```
 
 Validate manifests and contract assets locally:
 
@@ -39,9 +28,8 @@ other repos consume; it does not run nodes or build images itself.
 
 | Asset type | Location | What it answers | Primary consumers |
 | --- | --- | --- | --- |
-| Network manifest | `networks/<name>/manifest.json` | Which chain exists, what its chain ID is, where genesis / snapshots / seed nodes / runtime settings come from | `xian-cli`, `xian-deploy`, `xian-stack` |
+| Network manifest | `networks/<name>/manifest.json` | Which chain exists, what its chain ID is, which genesis and release inputs it uses | `xian-cli`, `xian-deploy`, `xian-stack` |
 | Genesis and built-ins | `contracts/`, network assets | Which contracts are part of canonical committed chain state | `xian-abci`, `xian-cli` |
-| Network template | `templates/*.json` | How to create a new local or operator-managed profile with sensible defaults | `xian-cli network create/join` |
 
 The usual flow is:
 
@@ -61,8 +49,6 @@ network created from this repo, but they are not part of this network catalog.
 
 - **Network-first.** This repo describes networks and committed chain
   assets, not node runtime behavior or image builds.
-- **Templates are not live networks.** Reusable starter templates live separate
-  from the manifests of real networks.
 - **Products are repo-owned.** Post-genesis products and SDK examples are not
   described in this repo. Their owning repos keep their contract bundles,
   bootstrap scripts, app code, and tests.
@@ -78,20 +64,17 @@ network created from this repo, but they are not part of this network catalog.
   `local/` (development and localnets) and `mainnet/`.
 - `contracts/` — canonical contract manifests and source assets referenced by
   the networks above.
-- `templates/` — node templates: `single-node-dev` (a complete local
-  development node) and `validator` (a lean node for joining a shared
-  network).
 - `contracts/templates/` — source templates used to generate reusable contract
   assets such as token-factory children.
-- `scripts/` — validation helpers for manifests, templates, generated system
+- `scripts/` — validation helpers for manifests, generated system
   assets, and contract bundles.
 - `docs/` — repo-local architecture, backlog, and packaging notes.
 
 ## Main Consumers
 
-- `xian-cli` — network creation, joining, contract-bundle validation, and
+- `xian-cli` — network packaging, contract-bundle validation, and
   generic client automation
-- `xian-stack` — runtime images and local Compose-based operation; node images
+- `xian-stack` — runtime images and native localnets; node images
   consume only core network assets from this repo
 - `xian-deploy` — remote host deployment
 

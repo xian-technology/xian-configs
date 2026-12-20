@@ -6,7 +6,6 @@ Main areas:
 
 - `contracts/`: canonical contract sources used by the stack
 - `networks/`: committed network manifests and related assets
-- `templates/`: canonical starter defaults for new networks and node profiles
 - `scripts/`: validation helpers for repo content
 
 Dependency direction:

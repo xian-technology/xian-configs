@@ -42,10 +42,7 @@ def test_opt_in_local_bundle_changes_only_the_local_pool():
 
 def test_opt_in_bundle_commits_an_empty_native_pool_to_strict_genesis():
     from nacl.signing import SigningKey
-    from xian.genesis_builder import (
-        build_local_network_genesis,
-        build_validator_genesis_entry_from_public_key,
-    )
+    from xian.genesis_builder import build_local_network_genesis
     from xian_accounts import hybrid
     from xian_py.account_master import MasterAccountTransitionDraft
 
@@ -65,10 +62,8 @@ def test_opt_in_bundle_commits_an_empty_native_pool_to_strict_genesis():
         validators=[
             {
                 "account_public_key": account,
-                "priv_validator_key": build_validator_genesis_entry_from_public_key(
-                    key_type="ml_dsa_65",
-                    public_key_hex=public.hex(),
-                ),
+                "validator_public_key_hex": public.hex(),
+                "validator_key_type": "ml_dsa_65",
             }
         ],
         account_policy={"version": 2, "transition_chi": 1000},
