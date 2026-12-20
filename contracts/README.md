@@ -38,7 +38,7 @@
   account has compiled code in the pinned genesis. Separately verify that
   its spend policy works. The draft's `team_lock` has no such deployment.
   Final validation also requires strict account policy v2 in the rendered
-  genesis. The draft bundle builder supplies no account registry, so changing
+  genesis. The draft bundle supplies no account registry, so changing
   only the manifest status and digest cannot qualify it for launch.
 
 Native currency and factory token transfers reject uppercase, mixed-case
@@ -71,6 +71,30 @@ phase. After that height, members must submit a new proposal with a future
 activation height and matching patch bundle.
 
 ## Validator and account keys
+
+To build a strict genesis from a contract bundle, add a top-level
+`account_registry` object beside `contracts` and `extension`. It has two fields.
+
+- `policy` is a version 2 policy such as
+  `{"version": 2, "transition_chi": 4096}`. Its positive transition cost must
+  fit the transaction chi limit. Rehearse registration, rotation and recovery
+  with real signed envelopes. Check the wallet's supplied chi against both
+  this cost and the governed transaction minimum for each signed wire size.
+  Repeat the checks before changing those minimums.
+- `records` maps each lowercase 64-hex account handle to the public
+  `xian_accounts.hybrid.AccountRecord.to_dict()` object. Use fresh epoch-zero
+  records with distinct active and recovery keys. Never include secret keys.
+
+Include every funded public key, validator account and validator reward key.
+Final mainnet validation also checks that the foundation owner has a registry
+record or deployed contract code, even when its balance is zero. Confirm
+control of each account independently before publishing the digest. A record
+binds the supplied keys to a handle without proving that the intended owner
+controls those keys. Review other asset recipients separately.
+
+Bundle registry inputs cannot be combined with caller-supplied policy or
+records. The builder rejects duplicate JSON keys. Pin the exact rendered
+genesis and verify the operator package against that pin.
 
 A fresh network may supply `genesis_consensus_keys` to the `validators`
 constructor. Supply exactly one lowercase 3,904-character ML-DSA-65 public key

@@ -186,3 +186,17 @@ def test_extra_asset_balances_cannot_be_silently_discarded(tmp_path, inside_curr
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="usdc"):
         sync.load_allocation_balances(path)
+
+
+def test_sync_refuses_duplicate_custody_keys_without_rewriting(tmp_path, monkeypatch):
+    path = tmp_path / "contracts_mainnet.json"
+    original = '{"contracts":[{"name":"currency"}],"account_registry":{"records":{' + (
+        f'"{KEY}":{{}},"{KEY}":{{}}' + "}}}"
+    )
+    path.write_text(original)
+    monkeypatch.setattr(sync, "BUNDLE_PATH", path)
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(sync.sys, "argv", ["sync-mainnet-allocations.py"])
+    with pytest.raises(ValueError, match="duplicate key"):
+        sync.main()
+    assert path.read_text() == original

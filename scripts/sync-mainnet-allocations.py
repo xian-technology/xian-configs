@@ -8,15 +8,11 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
-from mainnet_allocations import allocation_total, load_allocation_balances  # noqa: E402
+from mainnet_allocations import allocation_total, load_allocation_balances, read_unique_json  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOCATIONS_PATH = REPO_ROOT / "contracts" / "mainnet_allocations.json"
 BUNDLE_PATH = REPO_ROOT / "contracts" / "contracts_mainnet.json"
-
-
-def load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def currency_contract(bundle: dict[str, Any]) -> dict[str, Any]:
@@ -51,7 +47,7 @@ def main() -> int:
 
     balances = load_allocation_balances(ALLOCATIONS_PATH)
     print(f"{len(balances)} holders, total supply {allocation_total(balances)}")
-    bundle = load_json(BUNDLE_PATH)
+    bundle = read_unique_json(BUNDLE_PATH)
     expected = expected_bundle_payload(bundle, balances)
 
     if args.check:

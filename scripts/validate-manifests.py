@@ -63,7 +63,7 @@ REQUIRED_GOVERNANCE_CONSTRUCTOR_ARGS = (
 )
 
 try:
-    from xian.account_registry import validate_account_genesis
+    from xian.account_registry import RECORD_PREFIX, validate_account_genesis
     from xian.genesis_builder import build_bundle_network_genesis
     from xian.node_setup import genesis_sha256
     from xian_cli.models import read_network_manifest
@@ -465,7 +465,13 @@ def validate_final_mainnet_genesis(genesis: dict) -> None:
     policy = validate_account_genesis(genesis["abci_genesis"])
     if policy is None or policy.version != 2:
         raise SystemExit("final mainnet requires strict account policy v2 at genesis")
-    _validate_genesis_roster(_genesis_state(genesis))
+    state = _genesis_state(genesis)
+    _validate_genesis_roster(state)
+    owner = state.get("foundation.owner")
+    if owner is not None and not (
+        state.get(f"{RECORD_PREFIX}{owner}") or state.get(f"{owner}.__xian_ir_v1__")
+    ):
+        raise SystemExit("final mainnet foundation.owner lacks a custody record or deployed code")
 
 
 def validate_rendered_allocations(genesis: dict) -> None:

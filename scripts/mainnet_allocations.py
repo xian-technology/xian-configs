@@ -35,12 +35,12 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     for key, value in pairs:
         if key in payload:
-            raise ValueError(f"duplicate key {key!r} in allocation file")
+            raise ValueError(f"duplicate key {key!r} in genesis input")
         payload[key] = value
     return payload
 
 
-def read_allocation_payload(path: Path) -> dict[str, Any]:
+def read_unique_json(path: Path) -> dict[str, Any]:
     return json.loads(
         path.read_text(encoding="utf-8"),
         object_pairs_hook=_unique_object,
@@ -109,7 +109,7 @@ def _require_balances(payload: dict[str, Any], path: Path) -> dict[str, Any]:
 
 def load_allocation_balances(path: Path) -> dict[str, str]:
     """The allocation balances by account, as the exact decimal text written."""
-    payload = read_allocation_payload(path)
+    payload = read_unique_json(path)
     _require_header(payload, path)
     balances = _require_balances(payload, path)
     normalized = {

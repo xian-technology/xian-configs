@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -560,3 +561,65 @@ def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
     state = validate_manifests._genesis_state(genesis)
     assert state[f"validators.self_bond:{founder}"] == 500000
     validate_manifests._validate_genesis_roster(state)
+
+
+def test_strict_genesis_requires_custody_of_the_foundation_owner():
+    owner = "ab" * 32
+    genesis = _final_genesis({"foundation.owner": owner})
+    with pytest.raises(SystemExit, match="foundation.owner"):
+        validate_manifests.validate_final_mainnet_genesis(genesis)
+
+
+def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatch):
+    from xian_accounts import hybrid
+    from xian_cli.cli import main
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    path, manifest = _canonical(tmp_path / "networks", "mainnet")
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    bundle_path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(bundle_path.read_text())
+    args = {row["name"]: row["constructor_args"] for row in bundle["contracts"]}
+    roster = args["validators"]
+    [operator] = roster["genesis_nodes"]
+    del roster["allow_unbonded_rehearsal"]
+    roster["genesis_self_bonds"] = {operator: 500000}
+    public_key, _ = hybrid.backend().generate_keypair()
+    roster["genesis_consensus_keys"] = {operator: public_key.hex()}
+    recipient = "ab" * 32
+    balances = args["currency"]["initial_balances"]
+    balances[recipient] = balances.pop("team_lock")
+    balances[operator] = "10611111.10"
+    balances["validators"] = "500000"
+    allocation_path = contracts / "mainnet_allocations.json"
+    allocation = json.loads(allocation_path.read_text())
+    allocation["currency"]["balances"] = balances
+    allocation_path.write_text(json.dumps(allocation))
+
+    records = {
+        address: MasterAccountTransitionDraft(manifest["chain_id"], address, 0).active["record"]
+        for address in (operator, recipient)
+    }
+    bundle["account_registry"] = {
+        "policy": {"version": 2, "transition_chi": 4096},
+        "records": records,
+    }
+    bundle_path.write_text(json.dumps(bundle))
+    validate_manifests.validate_contract_bundles()
+    manifest["genesis_sha256"] = _built_genesis_sha256(manifest, contracts)
+    manifest["genesis_build"]["status"] = "final"
+    validate_manifests.validate_pinned_genesis(path, manifest)
+
+    output = tmp_path / "operator"
+    assert main([
+        "network", "package-operator-bundle", "mainnet", "--base-dir", str(tmp_path),
+        "--configs-dir", str(tmp_path), "--output", str(output),
+    ]) == 0
+    packaged = output / "networks" / "mainnet" / "genesis.json"
+
+    assert hashlib.sha256(packaged.read_bytes()).hexdigest() == manifest["genesis_sha256"]
+    state = validate_manifests._genesis_state(json.loads(packaged.read_text()))
+    assert state["_accounts.policy"] == bundle["account_registry"]["policy"]
+    for address, record in records.items():
+        assert state[f"_accounts.records:{address}"] == record
