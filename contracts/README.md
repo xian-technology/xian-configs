@@ -130,7 +130,10 @@ at deployment. Only that token can write its allowances and owner nonces.
 `crypto.verify_account`. Each successful permit replaces one allowance and
 advances `currency.permit_nonces:OWNER`, starting at zero. Only the spender
 can submit a permit with a nonempty context. Ordinary `approve` and
-`transfer_from` use the same allowance state.
+`transfer_from` use the same allowance state, so `approve(amount=0)` does not
+cancel a signed permit that is still unredeemed: it stays valid until its
+deadline. To cancel it, consume its nonce with any permit, for example an
+amount of zero, or rotate the account, which invalidates every unredeemed proof.
 Selecting a future strict genesis for imported user balances requires explicit
 custody records for their existing handles. The allocation ledger contains
 no such records.
