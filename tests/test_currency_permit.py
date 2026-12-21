@@ -119,26 +119,36 @@ def test_invalid_proof_preserves_allowance_and_nonce(accounts, change):
     assert token.approvals[wallet.public_key, "dex"] == 4
 
 
-def test_x402_settles_once_and_rolls_back_bad_payments(accounts):
-    from xian_py.x402 import XianX402PaymentRequirement, sign_xian_x402_payment
-
-    client, wallet, token = accounts
+@pytest.fixture
+def settlement(accounts):
+    client, _, _ = accounts
     source = (
         CONTRACTS.parents[1]
         / "xian-py/examples/x402_exact/contracts/x402_settlement.s.py"
     )
     client.submit(source.read_text(), name="con_x402_settlement")
-    settlement = client.get_contract_proxy("con_x402_settlement")
+    return client.get_contract_proxy("con_x402_settlement")
+
+
+def payment(wallet, asset, *, payment_id=None, nonce=0):
+    from xian_py.x402 import XianX402PaymentRequirement, sign_xian_x402_payment
+
     requirement = XianX402PaymentRequirement(
         network="xian:" + CHAIN,
-        asset="currency",
+        asset=asset,
         amount=2,
         pay_to="seller",
         resource="https://example.test/data",
     )
-    signed = sign_xian_x402_payment(requirement, wallet, deadline=DEADLINE)
-    kwargs = dict(
-        token_contract="currency",
+    signed = sign_xian_x402_payment(
+        requirement,
+        wallet,
+        deadline=DEADLINE,
+        payment_id=payment_id,
+        permit_nonce=nonce,
+    )
+    return dict(
+        token_contract=asset,
         payer=wallet.public_key,
         pay_to="seller",
         amount=2,
@@ -147,9 +157,19 @@ def test_x402_settles_once_and_rolls_back_bad_payments(accounts):
         payment_id=signed.payment_id,
         deadline=DEADLINE,
         permit_signature=signed.signature,
-        permit_nonce=0,
+        permit_nonce=signed.permit_nonce,
         network=requirement.network,
     )
+
+
+@pytest.mark.parametrize("asset", ["currency", "con_shop"])
+def test_x402_settles_once_and_rolls_back_bad_payments(
+    accounts, factory, settlement, asset
+):
+    _, wallet, currency = accounts
+    token = currency if asset == "currency" else factory(asset, enable_permits=True)
+    kwargs = payment(wallet, asset)
+    assert settlement.supports_token(token_contract=asset)
     with pytest.raises(AssertionError, match="Invalid account permit"):
         settlement.settle(**{**kwargs, "pay_to": "other"}, signer="relay")
     assert token.quick_read("permit_nonces", wallet.public_key) is None
@@ -159,16 +179,48 @@ def test_x402_settles_once_and_rolls_back_bad_payments(accounts):
         settlement.settle(**kwargs, signer="relay")
     assert token.quick_read("permit_nonces", wallet.public_key) is None
     assert (
-        token.quick_read("approvals", wallet.public_key, signed.settlement_contract)
-        is None
+        token.quick_read("approvals", wallet.public_key, "con_x402_settlement") is None
     )
     token.transfer(amount=balance, to=wallet.public_key, signer="bob")
     settlement.settle(**kwargs, signer="relay")
     assert token.balance_of(address="seller") == 2
     assert token.permit_nonces[wallet.public_key] == 1
-    assert token.approvals[wallet.public_key, signed.settlement_contract] == 0
+    assert token.approvals[wallet.public_key, "con_x402_settlement"] == 0
     with pytest.raises(AssertionError, match="already been settled"):
         settlement.settle(**kwargs, signer="relay")
+    next_payment = payment(wallet, asset, nonce=token.permit_nonces[wallet.public_key])
+    settlement.settle(**next_payment, signer="relay")
+    assert token.balance_of(address="seller") == 4
+    assert token.balance_of(address=wallet.public_key) == balance - 4
+    assert token.permit_nonces[wallet.public_key] == 2
+
+
+def test_x402_isolates_payments_and_permits_by_token(accounts, factory, settlement):
+    _, wallet, currency = accounts
+    shop = factory("con_shop", enable_permits=True)
+    kwargs = payment(wallet, "con_shop")
+    with pytest.raises(AssertionError, match="Invalid account permit"):
+        settlement.settle(**dict(kwargs, token_contract="currency"), signer="relay")
+    settlement.settle(**kwargs, signer="relay")
+    assert currency.quick_read("permit_nonces", wallet.public_key) is None
+    assert currency.balance_of(address="seller") == 0
+    assert shop.balance_of(address="seller") == 2
+    payment_id = kwargs["payment_id"]
+    settlement.settle(
+        **payment(wallet, "currency", payment_id=payment_id), signer="relay"
+    )
+    for asset in ("currency", "con_shop"):
+        assert settlement.payments[asset, payment_id]["token_contract"] == asset
+
+
+def test_x402_requires_a_permit_capable_token(accounts, factory, settlement):
+    _, wallet, _ = accounts
+    token = factory("con_plain")
+    assert not settlement.supports_token(token_contract="con_absent")
+    assert not settlement.supports_token(token_contract="con_plain")
+    with pytest.raises(AssertionError, match="XSC-006"):
+        settlement.settle(**payment(wallet, "con_plain"), signer="relay")
+    assert token.balance_of(address=wallet.public_key) == 20
 
 
 def test_contextual_permit_cannot_be_submitted_directly(accounts):
@@ -298,3 +350,45 @@ def test_factory_permit_validates_spender_before_approval(accounts, factory, spe
             signer="relay",
         )
     assert token.quick_read("permit_nonces", wallet.public_key) is None
+
+
+@pytest.mark.parametrize("surcharge, deduction", [(1, 0), (0, 1)])
+def test_x402_requires_exact_debit_and_credit(
+    accounts, settlement, surcharge, deduction
+):
+    client, wallet, _ = accounts
+    # An interface match alone cannot establish the transfer amounts.
+    client.submit(
+        f"""
+balances = Hash(default_value=0)
+nonces = Hash(default_value=0)
+
+@construct
+def seed():
+    balances[ctx.caller] = 10
+
+@export
+def permit(owner: str, spender: str, amount: Any, deadline: str, nonce: int,
+           signature: str, context: str = ""):
+    nonces[owner] = nonce + 1
+
+@export
+def transfer_from(amount: decimal, to: str, main_account: str):
+    balances[main_account] -= amount + {surcharge}
+    balances[to] += amount - {deduction}
+
+@export
+def balance_of(address: str):
+    return balances[address]
+""",
+        name="con_short",
+        signer=wallet.public_key,
+    )
+    token = client.get_contract_proxy("con_short")
+    kwargs = payment(wallet, "con_short")
+    with pytest.raises(AssertionError, match="Incorrect payment amount"):
+        settlement.settle(**kwargs, signer="relay")
+    assert token.balance_of(address="seller") == 0
+    assert token.balance_of(address=wallet.public_key) == 10
+    assert token.quick_read("nonces", wallet.public_key) is None
+    assert settlement.quick_read("payments", "con_short", kwargs["payment_id"]) is None
