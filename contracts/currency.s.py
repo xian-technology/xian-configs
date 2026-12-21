@@ -1,8 +1,7 @@
 balances = Hash(default_value=0)
 approvals = Hash(default_value=0)
+permit_nonces = Hash(default_value=0)
 metadata = Hash()
-account_policy = ForeignVariable(foreign_contract="_accounts", foreign_name="policy")
-account_records = ForeignHash(foreign_contract="_accounts", foreign_name="records")
 
 GOVERNANCE_CONTRACT = "governance"
 
@@ -94,7 +93,6 @@ def seed_token_metadata(token_metadata: dict = None):
     metadata["token_logo_svg"] = ""
     metadata["token_website"] = "https://xian.org"
     metadata["operator"] = "team_lock"
-    metadata["permit_authorizer"] = "permit_authorizer"
 
     if token_metadata is None:
         return
@@ -102,7 +100,6 @@ def seed_token_metadata(token_metadata: dict = None):
     for key in token_metadata:
         assert key != "total_supply", "total_supply is managed by the contract."
         assert key != "operator", "operator is managed by governance."
-        assert key != "permit_authorizer", "permit_authorizer is managed by governance."
         metadata[key] = token_metadata[key]
 
 
@@ -126,7 +123,6 @@ def change_metadata(key: str, value: Any):
     assert ctx.caller == metadata["operator"], "Only operator can set metadata."
     assert key != "total_supply", "total_supply is managed by the contract."
     assert key != "operator", "operator is managed by governance."
-    assert key != "permit_authorizer", "permit_authorizer is managed by governance."
     metadata[key] = value
 
 
@@ -141,26 +137,11 @@ def require_name(name: str, label: str):
     return name
 
 
-def require_contract_name(name: str, label: str):
-    name = require_name(name, label)
-    assert importlib.exists(name), label + " contract does not exist."
-    return name
-
-
 @export
 def set_operator(new_operator: str):
     require_governance()
     metadata["operator"] = require_name(new_operator, "new_operator")
     return metadata["operator"]
-
-
-@export
-def set_permit_authorizer(new_authorizer: str):
-    require_governance()
-    metadata["permit_authorizer"] = require_contract_name(
-        new_authorizer, "new_authorizer"
-    )
-    return metadata["permit_authorizer"]
 
 
 @export
@@ -175,30 +156,35 @@ def transfer(amount: decimal, to: str):
     TransferEvent({"from": ctx.caller, "to": to, "amount": amount})
 
 
+def set_allowance(owner: str, spender: str, amount: decimal):
+    assert amount >= 0, "Cannot approve negative balances."
+    approvals[owner, spender] = amount
+    ApproveEvent({"from": owner, "to": spender, "amount": amount})
+
+
 @export
 def approve(amount: decimal, to: str):
-    assert amount >= 0, "Cannot approve negative balances."
-    approvals[ctx.caller, to] = amount
-
-    ApproveEvent({"from": ctx.caller, "to": to, "amount": amount})
+    set_allowance(ctx.caller, to, amount)
 
 
 @export
-def approve_from_authorizer(owner: str, spender: str, amount: decimal):
-    authorizer = metadata["permit_authorizer"] or "permit_authorizer"
-
-    assert ctx.caller == authorizer, (
-        "Only permit authorizer can approve on behalf of others."
-    )
-    assert amount >= 0, "Cannot approve negative balances."
-
-    policy = account_policy.get()
-    assert (policy is None or policy["version"] == 1) and account_records[owner] is None, (
-        "Native account policy disables legacy permit approvals."
-    )
-    approvals[owner, spender] = amount
-
-    ApproveEvent({"from": owner, "to": spender, "amount": amount})
+def permit(owner: str, spender: str, amount: Any, deadline: str, nonce: int,
+           signature: str, context: str = ""):
+    assert not isinstance(amount, bool), "Invalid permit amount."
+    value = decimal(str(amount))
+    validate_account(spender)
+    if context != "":
+        assert ctx.caller == spender, "Only the spender can redeem a contextual permit."
+    assert isinstance(nonce, int) and not isinstance(nonce, bool) and nonce >= 0, "Invalid permit nonce."
+    assert nonce == permit_nonces[owner], "Invalid permit nonce."
+    expiry = datetime.datetime.strptime(deadline, "%Y-%m-%d %H:%M:%S")
+    assert now < expiry, "Permit has expired."
+    assert deadline == str(expiry), "Noncanonical permit deadline."
+    fields = [chain_id, ctx.this, owner, spender, str(value), deadline, str(nonce), context]
+    message = "xian-permit-v3:" + ":".join([hashlib.sha3_text("s:" + field) for field in fields])
+    assert crypto.verify_account(owner, message, signature), "Invalid account permit."
+    permit_nonces[owner] = nonce + 1
+    set_allowance(owner, spender, value)
 
 
 @export

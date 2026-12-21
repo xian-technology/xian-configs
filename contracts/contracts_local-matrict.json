@@ -7,11 +7,6 @@
       "constructor_args": null
     },
     {
-      "name": "permit_authorizer",
-      "owner": null,
-      "constructor_args": null
-    },
-    {
       "name": "token_factory",
       "owner": null,
       "constructor_args": null

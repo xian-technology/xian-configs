@@ -1,0 +1,211 @@
+"""Registered account permits through the public SDK and the actual genesis contracts."""
+
+from pathlib import Path
+
+import pytest
+from contracting.local import ContractingClient
+from xian_py.account_master import account_backup_from_master, create_account_master
+from xian_py.hybrid import HybridWallet
+from xian_runtime_types.time import Datetime
+
+CHAIN = "local-permit"
+CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+DEADLINE = "2099-01-01 00:00:00"
+
+
+@pytest.fixture
+def accounts(tmp_path):
+    master = create_account_master(CHAIN, policy_version=2)
+    wallet = HybridWallet(account_backup_from_master(master, "active"))
+    client = ContractingClient(storage_home=tmp_path, environment={"chain_id": CHAIN})
+    try:
+        client.submit(
+            (CONTRACTS / "currency.s.py").read_text(),
+            name="currency",
+            constructor_args={"vk": wallet.public_key},
+        )
+        client.raw_driver.set(
+            "_accounts.policy", {"version": 2, "transition_chi": 4096}
+        )
+        client.raw_driver.set(
+            "_accounts.records:" + wallet.public_key, wallet.public_record
+        )
+        client.raw_driver.commit()
+        yield client, wallet, client.get_contract_proxy("currency")
+    finally:
+        client.close()
+
+
+def test_permit(accounts):
+    _, wallet, token = accounts
+    args = dict(spender="dex", amount="1.50", deadline=DEADLINE, nonce=0)
+    proof = wallet.sign_permit(**args)
+    token.permit(owner=wallet.public_key, signature=proof, signer="relay", **args)
+    assert token.permit_nonces[wallet.public_key] == 1
+    token.transfer_from(
+        main_account=wallet.public_key, amount=1, to="bob", signer="dex"
+    )
+    assert str(token.approvals[wallet.public_key, "dex"]) == "0.5"
+    with pytest.raises(AssertionError, match="nonce"):
+        token.permit(owner=wallet.public_key, signature=proof, signer="relay", **args)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "ed",
+        "pq",
+        "epoch",
+        "rotation",
+        "policy",
+        "absent",
+        "spender",
+        "amount",
+        "context",
+        "deadline",
+        "chain",
+        "token",
+        "owner",
+        "legacy",
+    ],
+)
+def test_invalid_proof_preserves_allowance_and_nonce(accounts, change):
+    from xian_accounts.hybrid import HEADER_BYTES
+
+    client, wallet, token = accounts
+    owner = wallet.public_key
+    args = dict(spender="dex", amount=10, deadline=DEADLINE, nonce=0)
+    token.approve(amount=4, to="dex", signer=owner)
+    proof = wallet.sign_permit(
+        **args, token_contract="other" if change == "token" else "currency"
+    )
+    if change == "chain":
+        args["environment"] = {"chain_id": "other"}
+    if change in {"ed", "pq"}:
+        data = bytearray.fromhex(proof)
+        data[HEADER_BYTES if change == "ed" else -1] ^= 1
+        proof = data.hex()
+    if change == "legacy":
+        proof = "aa" * 64
+    if change == "owner":
+        owner = "cc" * 32
+        client.raw_driver.set("_accounts.records:" + owner, wallet.public_record)
+    if change == "epoch":
+        client.raw_driver.set(
+            "_accounts.records:" + owner, {**wallet.public_record, "epoch": 1}
+        )
+    if change == "rotation":
+        client.raw_driver.set(
+            "_accounts.records:" + owner, create_account_master(CHAIN)["record"]
+        )
+    if change == "policy":
+        client.raw_driver.set(
+            "_accounts.policy", {"version": 3, "transition_chi": 4096}
+        )
+    if change == "absent":
+        client.raw_driver.delete("_accounts.records:" + owner)
+    client.raw_driver.commit()
+    overrides = {
+        "spender": "other",
+        "amount": 11,
+        "context": "other",
+        "deadline": "2098-01-01 00:00:00",
+    }
+    if change in overrides:
+        args[change] = overrides[change]
+    with pytest.raises(AssertionError, match="Invalid account permit"):
+        token.permit(owner=owner, signature=proof, signer="dex", **args)
+    assert token.quick_read("permit_nonces", owner) is None
+    assert token.approvals[wallet.public_key, "dex"] == 4
+
+
+def test_x402_settles_once_and_rolls_back_bad_payments(accounts):
+    from xian_py.x402 import XianX402PaymentRequirement, sign_xian_x402_payment
+
+    client, wallet, token = accounts
+    source = (
+        CONTRACTS.parents[1]
+        / "xian-py/examples/x402_exact/contracts/x402_settlement.s.py"
+    )
+    client.submit(source.read_text(), name="con_x402_settlement")
+    settlement = client.get_contract_proxy("con_x402_settlement")
+    requirement = XianX402PaymentRequirement(
+        network="xian:" + CHAIN,
+        asset="currency",
+        amount=2,
+        pay_to="seller",
+        resource="https://example.test/data",
+    )
+    signed = sign_xian_x402_payment(requirement, wallet, deadline=DEADLINE)
+    kwargs = dict(
+        token_contract="currency",
+        payer=wallet.public_key,
+        pay_to="seller",
+        amount=2,
+        amount_text="2",
+        resource=signed.resource,
+        payment_id=signed.payment_id,
+        deadline=DEADLINE,
+        permit_signature=signed.signature,
+        permit_nonce=0,
+        network=requirement.network,
+    )
+    with pytest.raises(AssertionError, match="Invalid account permit"):
+        settlement.settle(**{**kwargs, "pay_to": "other"}, signer="relay")
+    assert token.quick_read("permit_nonces", wallet.public_key) is None
+    balance = token.balance_of(address=wallet.public_key)
+    token.transfer(amount=balance, to="bob", signer=wallet.public_key)
+    with pytest.raises(AssertionError, match="Not enough"):
+        settlement.settle(**kwargs, signer="relay")
+    assert token.quick_read("permit_nonces", wallet.public_key) is None
+    assert (
+        token.quick_read("approvals", wallet.public_key, signed.settlement_contract)
+        is None
+    )
+    token.transfer(amount=balance, to=wallet.public_key, signer="bob")
+    settlement.settle(**kwargs, signer="relay")
+    assert token.balance_of(address="seller") == 2
+    assert token.permit_nonces[wallet.public_key] == 1
+    assert token.approvals[wallet.public_key, signed.settlement_contract] == 0
+    with pytest.raises(AssertionError, match="already been settled"):
+        settlement.settle(**kwargs, signer="relay")
+
+
+def test_contextual_permit_cannot_be_submitted_directly(accounts):
+    _, wallet, token = accounts
+    args = dict(spender="dex", amount=1, deadline=DEADLINE, nonce=0, context="order")
+    proof = wallet.sign_permit(**args)
+    with pytest.raises(AssertionError, match="Only the spender"):
+        token.permit(owner=wallet.public_key, signature=proof, signer="relay", **args)
+    assert token.quick_read("permit_nonces", wallet.public_key) is None
+    token.permit(owner=wallet.public_key, signature=proof, signer="dex", **args)
+    assert token.approvals[wallet.public_key, "dex"] == 1
+
+
+def test_zero_permit_cancels_an_allowance(accounts):
+    _, wallet, token = accounts
+    token.approve(amount=4, to="dex", signer=wallet.public_key)
+    args = dict(spender="dex", amount=0, deadline=DEADLINE, nonce=0)
+    token.permit(
+        owner=wallet.public_key,
+        signature=wallet.sign_permit(**args),
+        signer="relay",
+        **args,
+    )
+    assert token.approvals[wallet.public_key, "dex"] == 0
+    assert token.permit_nonces[wallet.public_key] == 1
+
+
+@pytest.mark.parametrize("block_time", [Datetime(2001, 1, 1), Datetime(2001, 1, 2)])
+def test_expired_permit_leaves_nonce_available(accounts, block_time):
+    _, wallet, token = accounts
+    args = dict(spender="dex", amount=1, deadline="2001-01-01 00:00:00", nonce=0)
+    with pytest.raises(AssertionError, match="expired"):
+        token.permit(
+            owner=wallet.public_key,
+            signature=wallet.sign_permit(**args),
+            signer="relay",
+            environment={"chain_id": CHAIN, "now": block_time},
+            **args,
+        )
+    assert token.quick_read("permit_nonces", wallet.public_key) is None

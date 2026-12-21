@@ -122,10 +122,11 @@ member using the normal validator selection rules. Historical evidence and
 rewards keep their original account mapping. Only `validators` records bindings.
 Generate and back up account, recovery and consensus signing keys separately.
 
-With a native hybrid account record, the currency permit callback rejects
-third-party approvals for that owner. The strict version 2 account policy
-disables this callback for all owners. The owner's ordinary `approve` and the
-spender's use of existing allowances follow the usual transaction authorization.
+`currency.permit` verifies a registered owner's active hybrid proof using
+`crypto.verify_account`. Each successful permit replaces one allowance and
+advances `currency.permit_nonces:OWNER`, starting at zero. Only the spender
+can submit a permit with a nonempty context. Ordinary `approve` and
+`transfer_from` use the same allowance state.
 Selecting a future strict genesis for imported user balances requires explicit
 custody records for their existing handles. The allocation ledger contains
 no such records.
