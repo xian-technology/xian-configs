@@ -37,7 +37,7 @@ def _submit(client, name, args=None):
 
 
 def _deploy(client, nodes=4, **policy):
-    currency = _submit(client, "currency", {"vk": "founder"})
+    currency = _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
     if "genesis_self_bonds" in policy:
         currency.transfer(
             amount=sum(policy["genesis_self_bonds"].values()),

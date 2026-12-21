@@ -42,7 +42,7 @@ def test_a_factory_token_pays_its_developer_share_to_the_creator(tmp_path):
         client.submit(
             source,
             name=name,
-            constructor_args={"vk": "alice"} if name == "currency" else {},
+            constructor_args={"initial_balances": {"alice": 1000}} if name == "currency" else {},
         )
     driver = client.raw_driver
     driver.set("chi_cost.S:value", 20)

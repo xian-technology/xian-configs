@@ -45,7 +45,7 @@ class Chain:
         self.client.flush()
         self.nodes = nodes
         self.height = 1
-        self._submit("currency", {"vk": "founder"})
+        self._submit("currency", {"initial_balances": {"founder": "11111111.1"}})
         self._submit("dao", {})
         self._submit("rewards", {"initial_split": [1, 0, 0, 0]})
         self._submit("chi_cost", {"initial_rate": RATE})

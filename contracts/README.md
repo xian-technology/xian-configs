@@ -46,9 +46,22 @@ and whitespace-padded 64-hex account spellings.
 `currency.validate_account` also enforces the 511-byte storage-key boundary;
 validator reward keys and slash destinations use the same validation before
 they can affect payouts.
-Account keys exclude the VM's reserved `:` and `.` storage separators. Default
-currency genesis uses the same account validation for the founder allocation.
-Allocations to a shared account are added together.
+Account keys exclude the VM's reserved `:` and `.` storage separators.
+Currency genesis requires `initial_balances` as its only constructor argument.
+Each account appears once. The contract checks every account, refuses negative
+balances and computes `metadata["total_supply"]` from the allocations.
+Supply must be positive.
+
+The two local bundles identify the preset founder's allocation with
+`local_founder_account` on the currency entry. A preset genesis keeps the
+listed balances. A fresh localnet assigns that one allocation to its supplied
+founder. The builder rejects a missing allocation or a collision with another
+recipient. Mainnet uses the allocation ledger without any redirection.
+
+Only the governance contract can call `currency.change_metadata`. Proposals
+may change the name, symbol, logo URL, logo SVG or website. The optional
+vault has no currency metadata authority.
+
 The foundation uses that account validation for its withdrawal owner.
 `change_owner` nominates a successor. The current owner can cancel until the
 nominee calls `accept_ownership`. Chi conversion rates must be positive integers no larger

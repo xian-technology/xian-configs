@@ -73,6 +73,8 @@ def test_opt_in_bundle_commits_an_empty_native_pool_to_strict_genesis():
         genesis_time="2026-01-01T00:00:00Z",
     )
     state = {row["key"]: row["value"] for row in genesis["abci_genesis"]["genesis"]}
+    assert str(state[f"currency.balances:{account}"]) == "11111111.1"
+    assert state["currency.metadata:total_supply"] == 111111111
     assert state["__matrict_pool_id"] == pool_id
     assert state["__runtime_features.matrict"] is True
     assert state["__runtime_features.zk"] is False

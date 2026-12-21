@@ -36,7 +36,7 @@ def _submit(client, name, args=None):
 
 
 def _deploy(client, escrow=0, **policy):
-    currency = _submit(client, "currency", {"vk": "founder"})
+    currency = _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
     if escrow:
         currency.transfer(amount=escrow, to="validators", signer="founder")
     for name in ("dao", "rewards"):
@@ -156,7 +156,7 @@ def test_mainnet_starts_manual_with_a_minimum_stake():
 def test_mainnet_registrants_cannot_take_the_set(client):
     """rv-genesis' sybil scenario: twelve fresh registrants with a token of bond."""
     args = _mainnet_validator_args()
-    currency = _submit(client, "currency", {"vk": "founder"})
+    currency = _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
     for name in ("dao", "rewards"):
         _submit(client, name)
     _submit(client, "chi_cost", {"initial_rate": 20})
@@ -236,7 +236,7 @@ def test_full_selection_pool_refuses_registration_without_taking_the_fee(client)
 
 
 def test_genesis_refuses_a_validator_set_above_the_selection_pool_limit(client):
-    _submit(client, "currency", {"vk": "founder"})
+    _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
     with pytest.raises(AssertionError, match="Validator selection pool full"):
         _submit(
             client,

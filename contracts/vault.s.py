@@ -137,11 +137,3 @@ def accept_ownership():
     owner_invitations[ctx.caller] = None
     owners[ctx.caller] = True
     owner_count.set(owner_count.get() + 1)
-
-@export
-def change_currency_metadata(key: str, value: str):
-    """
-    Changes the metadata of the currency contract
-    """
-    assert owners[ctx.caller], 'Only owners can change metadata.'
-    currency.change_metadata(key, value)

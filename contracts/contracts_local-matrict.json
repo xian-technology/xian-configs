@@ -13,9 +13,14 @@
     },
     {
       "name": "currency",
+      "local_founder_account": "ee06a34cf08bf72ce592d26d36b90c79daba2829ba9634992d034318160d49f9",
       "owner": null,
       "constructor_args": {
-        "vk": "ee06a34cf08bf72ce592d26d36b90c79daba2829ba9634992d034318160d49f9"
+        "initial_balances": {
+          "ee06a34cf08bf72ce592d26d36b90c79daba2829ba9634992d034318160d49f9": "11111111.10",
+          "team_lock": "66666666.60",
+          "dao": "33333333.30"
+        }
       }
     },
     {

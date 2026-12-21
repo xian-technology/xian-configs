@@ -236,28 +236,34 @@ def validate_governance_config(
     return governance_args
 
 
-def validate_mainnet_currency_allocations(
-    *,
-    contracts: list[dict],
-    bundle_path: Path,
+def validate_currency_allocations(
+    contracts: list[dict], *, bundle_name: str, bundle_path: Path
 ) -> None:
-    expected_balances = load_mainnet_allocations()
-    currency_contract = find_contract(contracts, "currency", bundle_path=bundle_path)
-    constructor_args = currency_contract.get("constructor_args")
-    if not isinstance(constructor_args, dict):
-        raise SystemExit(
-            f"mainnet currency constructor_args must be an object in {bundle_path}"
-        )
-    initial_balances = constructor_args.get("initial_balances")
-    if not isinstance(initial_balances, dict) or not initial_balances:
-        raise SystemExit(
-            f"mainnet currency constructor_args.initial_balances must be non-empty in {bundle_path}"
-        )
-    if initial_balances != expected_balances:
-        raise SystemExit(
-            "mainnet currency initial_balances must match "
-            f"contracts/mainnet_allocations.json in {bundle_path}"
-        )
+    currency = find_contract(contracts, "currency", bundle_path=bundle_path)
+    args = currency.get("constructor_args")
+    if not isinstance(args, dict) or set(args) != {"initial_balances"}:
+        raise SystemExit(f"currency constructor requires only initial_balances in {bundle_path}")
+    balances = args["initial_balances"]
+    if not isinstance(balances, dict) or not balances:
+        raise SystemExit(f"currency initial_balances must be non-empty in {bundle_path}")
+
+    if bundle_name == "mainnet":
+        if "local_founder_account" in currency:
+            raise SystemExit(f"mainnet currency cannot redirect a local founder in {bundle_path}")
+        if balances != load_mainnet_allocations():
+            raise SystemExit(
+                "mainnet currency initial_balances must match "
+                f"contracts/mainnet_allocations.json in {bundle_path}"
+            )
+        return
+
+    founder = currency.get("local_founder_account")
+    if (
+        not isinstance(founder, str)
+        or not re.fullmatch("[0-9a-f]{64}", founder)
+        or founder not in balances
+    ):
+        raise SystemExit(f"currency requires a local_founder_account allocation in {bundle_path}")
 
 
 def validate_validator_coordinator(contracts: list[dict], *, bundle_path: Path) -> None:
@@ -291,6 +297,7 @@ def validate_contract_bundles() -> None:
         if not isinstance(contracts, list) or not contracts:
             raise SystemExit(f"contract bundle has no contracts array: {bundle_path}")
         validate_validator_coordinator(contracts, bundle_path=bundle_path)
+        validate_currency_allocations(contracts, bundle_name=bundle_name, bundle_path=bundle_path)
 
         validators_contract = next(
             (
@@ -392,10 +399,6 @@ def validate_contract_bundles() -> None:
                         f"canonical mainnet validators {key} must be "
                         f"{expected_value!r} in {bundle_path}"
                     )
-            validate_mainnet_currency_allocations(
-                contracts=contracts,
-                bundle_path=bundle_path,
-            )
 
         print(f"validated {bundle_path.relative_to(REPO_ROOT)}")
 
