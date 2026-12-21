@@ -79,7 +79,14 @@ def seed(
 @export
 def change_metadata(key: str, value: Any):
     assert ctx.caller == operator.get(), "Only operator can set metadata!"
-    assert key != "total_supply", "total_supply is managed by the contract."
+    # Same rule as currency: the operator lives in `operator`, the supply is fixed.
+    assert key in (
+        "token_name",
+        "token_symbol",
+        "token_logo_url",
+        "token_logo_svg",
+        "token_website",
+    ), "Only display metadata can be changed."
     metadata[key] = value
 
 

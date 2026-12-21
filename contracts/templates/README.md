@@ -16,6 +16,12 @@ validation to the child token. Changes to any of those inputs require
 regeneration. Each child runs the code locally, so the factory never holds
 allowances or verifies signatures for a deployed token.
 
+The token operator is the `operator` variable; read it with `operator_of()`.
+`change_metadata` accepts the same keys as `currency.change_metadata`: name,
+symbol, logo URL, logo SVG and website. It refuses `operator`,
+`total_supply` and any other key, so `metadata` never names a different
+operator.
+
 Hex public-key initial holders, operators, transfer recipients and approval
 targets must use lowercase spelling without surrounding whitespace. A mixed-case hex key cannot
 sign transactions as that account. Named contract targets retain their exact

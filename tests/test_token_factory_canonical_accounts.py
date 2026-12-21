@@ -67,11 +67,46 @@ def test_operator_cannot_change_the_recorded_total_supply(factory):
     client, _ = factory
     token = create_token(factory)
 
-    with pytest.raises(AssertionError, match="total_supply is managed"):
+    with pytest.raises(AssertionError, match="Only display metadata"):
         token.change_metadata(key="total_supply", value=100, signer="alice")
 
     assert client.get_var("con_token", "metadata", ["total_supply"]) == 10
     assert token.balance_of(address="alice") == 10
+
+
+DISPLAY_METADATA = (
+    "token_name",
+    "token_symbol",
+    "token_logo_url",
+    "token_logo_svg",
+    "token_website",
+)
+
+
+@pytest.mark.parametrize("key", ["operator", "total_supply", "token_description", "owner"])
+def test_factory_token_refuses_the_metadata_keys_currency_refuses(factory, key):
+    """metadata["operator"] must never disagree with operator_of(); currency's rule."""
+    client, _ = factory
+    token = create_token(factory)
+
+    for contract, caller in (("currency", "governance"), ("con_token", "alice")):
+        proxy = client.get_contract_proxy(contract)
+        with pytest.raises(AssertionError, match="Only display metadata can be changed"):
+            proxy.change_metadata(key=key, value="b" * 64, signer=caller)
+    assert client.get_var("con_token", "metadata", [key]) == (10 if key == "total_supply" else None)
+    assert token.operator_of() == "alice"
+
+
+@pytest.mark.parametrize("key", DISPLAY_METADATA)
+def test_factory_token_operator_changes_the_display_metadata_currency_allows(factory, key):
+    client, _ = factory
+    token = create_token(factory)
+
+    client.get_contract_proxy("currency").change_metadata(key=key, value="x", signer="governance")
+    token.change_metadata(key=key, value="x", signer="alice")
+
+    assert client.get_var("currency", "metadata", [key]) == "x"
+    assert client.get_var("con_token", "metadata", [key]) == "x"
 
 
 def test_token_rejects_empty_transfer_recipients_without_spending(factory):

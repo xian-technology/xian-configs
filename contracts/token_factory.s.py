@@ -41,26 +41,26 @@ XSC001_TOKEN_SOURCE = (
     "] = token_logo_svg\n    metadata['token_website'] = token_website\n    metadata['total_sup"
     "ply'] = initial_supply\n    operator.set(operator_address)\n\n@export\ndef change_metadata(k"
     "ey: str, value: Any):\n    assert ctx.caller == operator.get(), 'Only operator can set me"
-    "tadata!'\n    assert key != 'total_supply', 'total_supply is managed by the contract.'\n  "
-    '  metadata[key] = value\n\n@export\ndef change_operator(new_operator: str):\n    assert ctx.'
-    "caller == operator.get(), 'Only operator can change operator!'\n    assert isinstance(new"
-    "_operator, str) and new_operator != '', 'new_operator must be non-empty.'\n    require_ac"
-    'count(new_operator)\n    operator.set(new_operator)\n\n@export\ndef operator_of():\n    retur'
-    'n operator.get()\n\n@export\ndef balance_of(address: str):\n    return balances[address]\n\n@e'
-    'xport\ndef transfer(amount: decimal, to: str):\n    require_account(to)\n    assert amount '
-    "> 0, 'Cannot send negative balances!'\n    assert balances[ctx.caller] >= amount, 'Not en"
-    "ough coins to send!'\n    balances[ctx.caller] -= amount\n    balances[to] += amount\n    T"
-    "ransferEvent({'from': ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef approve(amou"
-    "nt: decimal, to: str):\n    require_account(to)\n    assert amount >= 0, 'Cannot approve n"
-    "egative balances!'\n    approvals[ctx.caller, to] = amount\n    ApproveEvent({'from': ctx."
-    "caller, 'to': to, 'amount': amount})\n\n@export\ndef transfer_from(amount: decimal, to: str"
-    ", main_account: str):\n    require_account(to)\n    assert amount > 0, 'Cannot send negati"
-    "ve balances!'\n    assert approvals[main_account, ctx.caller] >= amount, f'Not enough coi"
-    'ns approved to send! You have {approvals[main_account, ctx.caller]} and are trying to sp'
-    "end {amount}'\n    assert balances[main_account] >= amount, 'Not enough coins to send!'\n "
-    '   approvals[main_account, ctx.caller] -= amount\n    balances[main_account] -= amount\n  '
-    "  balances[to] += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': am"
-    'ount})'
+    "tadata!'\n    assert key in ('token_name', 'token_symbol', 'token_logo_url', 'token_logo_"
+    "svg', 'token_website'), 'Only display metadata can be changed.'\n    metadata[key] = valu"
+    'e\n\n@export\ndef change_operator(new_operator: str):\n    assert ctx.caller == operator.get'
+    "(), 'Only operator can change operator!'\n    assert isinstance(new_operator, str) and ne"
+    "w_operator != '', 'new_operator must be non-empty.'\n    require_account(new_operator)\n  "
+    '  operator.set(new_operator)\n\n@export\ndef operator_of():\n    return operator.get()\n\n@exp'
+    'ort\ndef balance_of(address: str):\n    return balances[address]\n\n@export\ndef transfer(amo'
+    "unt: decimal, to: str):\n    require_account(to)\n    assert amount > 0, 'Cannot send nega"
+    "tive balances!'\n    assert balances[ctx.caller] >= amount, 'Not enough coins to send!'\n "
+    "   balances[ctx.caller] -= amount\n    balances[to] += amount\n    TransferEvent({'from': "
+    "ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef approve(amount: decimal, to: str):"
+    "\n    require_account(to)\n    assert amount >= 0, 'Cannot approve negative balances!'\n   "
+    " approvals[ctx.caller, to] = amount\n    ApproveEvent({'from': ctx.caller, 'to': to, 'amo"
+    "unt': amount})\n\n@export\ndef transfer_from(amount: decimal, to: str, main_account: str):\n"
+    "    require_account(to)\n    assert amount > 0, 'Cannot send negative balances!'\n    asse"
+    "rt approvals[main_account, ctx.caller] >= amount, f'Not enough coins approved to send! Y"
+    "ou have {approvals[main_account, ctx.caller]} and are trying to spend {amount}'\n    asse"
+    "rt balances[main_account] >= amount, 'Not enough coins to send!'\n    approvals[main_acco"
+    'unt, ctx.caller] -= amount\n    balances[main_account] -= amount\n    balances[to] += amou'
+    "nt\n    TransferEvent({'from': main_account, 'to': to, 'amount': amount})"
 )
 XSC002_PERMIT_SOURCE = (
     "\n\ndef validate_account(account: str):\n    require_account(account)\n    assert ':' not in"
