@@ -209,3 +209,92 @@ def test_expired_permit_leaves_nonce_available(accounts, block_time):
             **args,
         )
     assert token.quick_read("permit_nonces", wallet.public_key) is None
+
+
+@pytest.fixture
+def factory(accounts):
+    client, wallet, _ = accounts
+    client.submit((CONTRACTS / "token_factory.s.py").read_text(), name="token_factory")
+    creator = client.get_contract_proxy("token_factory")
+
+    def create(name, **options):
+        creator.create_token(
+            token_contract=name,
+            token_name="Example",
+            token_symbol="EX",
+            initial_supply=20,
+            signer=wallet.public_key,
+            **options,
+        )
+        return client.get_contract_proxy(name)
+
+    return create
+
+
+@pytest.mark.parametrize("options", [{}, {"enable_permits": False}])
+def test_plain_factory_token_omits_permit_code(accounts, factory, options):
+    client, wallet, _ = accounts
+    token = factory("con_plain", **options)
+    source = client.raw_driver.get("con_plain.__source__")
+    assert "permit" not in source and "verify_account" not in source
+    token.approve(to="dex", amount=2, signer=wallet.public_key)
+    token.transfer_from(
+        main_account=wallet.public_key, amount=2, to="bob", signer="dex"
+    )
+    assert token.balance_of(address="bob") == 2
+
+
+@pytest.mark.parametrize("value", [1, "false", None])
+def test_factory_requires_explicit_boolean(accounts, factory, value):
+    with pytest.raises(AssertionError, match="enable_permits"):
+        factory("con_invalid", enable_permits=value)
+    assert accounts[0].raw_driver.get("con_invalid.__source__") is None
+
+
+def test_factory_permit_is_bound_to_one_token(accounts, factory):
+    _, wallet, currency = accounts
+    first = factory("con_first", enable_permits=True)
+    second = factory("con_second", enable_permits=True)
+    owner = wallet.public_key
+    terms = dict(spender="dex", amount="3.00", deadline=DEADLINE, nonce=0)
+    proof = wallet.sign_permit(token_contract="con_first", **terms)
+    relay = dict(owner=owner, signature=proof, signer="relay", **terms)
+    for wrong_token in (second, currency):
+        with pytest.raises(AssertionError, match="Invalid account permit"):
+            wrong_token.permit(**relay)
+        assert wrong_token.quick_read("permit_nonces", owner) is None
+    first.approve(to="dex", amount=9, signer=owner)
+    first.permit(**relay)
+    assert first.approvals[owner, "dex"] == 3
+    assert first.permit_nonces[owner] == 1
+    with pytest.raises(AssertionError, match="nonce"):
+        first.permit(**relay)
+    first.transfer_from(main_account=owner, amount=3, to="bob", signer="dex")
+    assert first.balance_of(address="bob") == 3
+    assert first.approvals[owner, "dex"] == 0
+    contextual = dict(terms, context="order-1")
+    proof = wallet.sign_permit(token_contract="con_second", **contextual)
+    with pytest.raises(AssertionError, match="Only the spender"):
+        second.permit(owner=owner, signature=proof, signer="relay", **contextual)
+    second.permit(owner=owner, signature=proof, signer="dex", **contextual)
+    assert second.permit_nonces[owner] == 1
+    assert second.approvals[owner, "dex"] == 3
+
+
+@pytest.mark.parametrize("spender", ["", "AA" * 32, "dex:pool", "dex.pool"])
+def test_factory_permit_validates_spender_before_approval(accounts, factory, spender):
+    _, wallet, _ = accounts
+    token = factory("con_example", enable_permits=True)
+    with pytest.raises(
+        AssertionError, match="non-empty|canonical|Invalid permit spender"
+    ):
+        token.permit(
+            owner=wallet.public_key,
+            spender=spender,
+            amount=1,
+            deadline=DEADLINE,
+            nonce=0,
+            signature="00",
+            signer="relay",
+        )
+    assert token.quick_read("permit_nonces", wallet.public_key) is None

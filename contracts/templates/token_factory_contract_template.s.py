@@ -23,7 +23,10 @@ def resolve_controller(address: Any, field_name: str):
     return address
 
 
-def build_token_source():
+def build_token_source(enable_permits: bool):
+    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
+    if enable_permits:
+        return XSC001_TOKEN_SOURCE + XSC006_PERMIT_SOURCE
     return XSC001_TOKEN_SOURCE
 
 
@@ -38,6 +41,7 @@ def create_token(
     token_website: str = "",
     initial_holder: str = None,
     operator_address: str = None,
+    enable_permits: bool = False,
 ):
     assert isinstance(token_contract, str) and token_contract != "", "token_contract must be non-empty."
     assert isinstance(token_name, str) and token_name != "", "token_name must be non-empty."
@@ -65,7 +69,7 @@ def create_token(
 
     submission.submit_contract(
         name=token_contract,
-        code=build_token_source(),
+        code=build_token_source(enable_permits),
         owner=None,
         constructor_args={
             "token_name": token_name,

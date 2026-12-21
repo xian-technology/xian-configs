@@ -13,7 +13,7 @@ TokenCreatedEvent = LogEvent(
 )
 
 # GENERATED TOKEN FACTORY ARTIFACTS START
-# Source of truth: contracts/templates/token_factory_xsc001_token_template.s.py. Regenerate via `uv run --project ../xian-cli python ./scripts/generate_token_factory_artifacts.py --write`.
+# Source of truth: contracts/templates/ and contracts/currency.s.py. Regenerate via `uv run --project ../xian-cli python ./scripts/generate_token_factory_artifacts.py --write`.
 XSC001_TOKEN_SOURCE = (
     'balances = Hash(default_value=0)\napprovals = Hash(default_value=0)\nmetadata = Hash()\nope'
     "rator = Variable()\nTransferEvent = LogEvent('Transfer', {'from': indexed(str), 'to': ind"
@@ -62,6 +62,25 @@ XSC001_TOKEN_SOURCE = (
     "  balances[to] += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': am"
     'ount})'
 )
+XSC006_PERMIT_SOURCE = (
+    "\n\ndef validate_account(account: str):\n    require_account(account)\n    assert ':' not in"
+    " account and '.' not in account, 'Invalid permit spender.'\npermit_nonces = Hash(default_"
+    'value=0)\n\ndef set_allowance(owner: str, spender: str, amount: decimal):\n    assert amoun'
+    "t >= 0, 'Cannot approve negative balances.'\n    approvals[owner, spender] = amount\n    A"
+    "pproveEvent({'from': owner, 'to': spender, 'amount': amount})\n\n@export\ndef permit(owner:"
+    ' str, spender: str, amount: Any, deadline: str, nonce: int, signature: str, context: str'
+    "=''):\n    assert not isinstance(amount, bool), 'Invalid permit amount.'\n    value = deci"
+    "mal(str(amount))\n    validate_account(spender)\n    if context != '':\n        assert ctx."
+    "caller == spender, 'Only the spender can redeem a contextual permit.'\n    assert isinsta"
+    "nce(nonce, int) and (not isinstance(nonce, bool)) and (nonce >= 0), 'Invalid permit nonc"
+    "e.'\n    assert nonce == permit_nonces[owner], 'Invalid permit nonce.'\n    expiry = datet"
+    "ime.datetime.strptime(deadline, '%Y-%m-%d %H:%M:%S')\n    assert now < expiry, 'Permit ha"
+    "s expired.'\n    assert deadline == str(expiry), 'Noncanonical permit deadline.'\n    fiel"
+    'ds = [chain_id, ctx.this, owner, spender, str(value), deadline, str(nonce), context]\n   '
+    " message = 'xian-permit-v3:' + ':'.join([hashlib.sha3_text('s:' + field) for field in fi"
+    "elds])\n    assert crypto.verify_account(owner, message, signature), 'Invalid account per"
+    "mit.'\n    permit_nonces[owner] = nonce + 1\n    set_allowance(owner, spender, value)"
+)
 # GENERATED TOKEN FACTORY ARTIFACTS END
 
 def resolve_controller(address: Any, field_name: str):
@@ -73,7 +92,10 @@ def resolve_controller(address: Any, field_name: str):
     return address
 
 
-def build_token_source():
+def build_token_source(enable_permits: bool):
+    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
+    if enable_permits:
+        return XSC001_TOKEN_SOURCE + XSC006_PERMIT_SOURCE
     return XSC001_TOKEN_SOURCE
 
 
@@ -88,6 +110,7 @@ def create_token(
     token_website: str = "",
     initial_holder: str = None,
     operator_address: str = None,
+    enable_permits: bool = False,
 ):
     assert isinstance(token_contract, str) and token_contract != "", "token_contract must be non-empty."
     assert isinstance(token_name, str) and token_name != "", "token_name must be non-empty."
@@ -115,7 +138,7 @@ def create_token(
 
     submission.submit_contract(
         name=token_contract,
-        code=build_token_source(),
+        code=build_token_source(enable_permits),
         owner=None,
         constructor_args={
             "token_name": token_name,

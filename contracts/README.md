@@ -122,6 +122,10 @@ member using the normal validator selection rules. Historical evidence and
 rewards keep their original account mapping. Only `validators` records bindings.
 Generate and back up account, recovery and consensus signing keys separately.
 
+`token_factory.create_token` creates a plain fungible token by default.
+Set `enable_permits=True` to include [XSC006 account permits](templates/README.md)
+at deployment. Only that token can write its allowances and owner nonces.
+
 `currency.permit` verifies a registered owner's active hybrid proof using
 `crypto.verify_account`. Each successful permit replaces one allowance and
 advances `currency.permit_nonces:OWNER`, starting at zero. Only the spender

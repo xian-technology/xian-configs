@@ -3,7 +3,18 @@
 `token_factory_xsc001_token_template.s.py` owns the source of tokens created by
 the factory. `token_factory_contract_template.s.py` owns the factory wrapper.
 The generator embeds the canonical child source into `../token_factory.s.py`;
-edit the templates rather than the generated contract.
+edit these inputs and regenerate the contract.
+
+`create_token(..., enable_permits=True)` appends the optional XSC006
+extension at deployment. The generator compiles both variants, verifies
+that the standard source is an exact prefix, then embeds only the extra
+source alongside the base token. The default is `False`.
+
+The generator takes `permit_nonces`, `set_allowance` and `permit` from
+`../currency.s.py`. `token_factory_permit_hooks.s.py` adapts spender
+validation to the child token. Changes to any of those inputs require
+regeneration. Each child runs the code locally, so the factory never holds
+allowances or verifies signatures for a deployed token.
 
 Hex public-key initial holders, operators, transfer recipients and approval
 targets must use lowercase spelling without surrounding whitespace. A mixed-case hex key cannot

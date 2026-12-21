@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import difflib
 import sys
 from pathlib import Path
@@ -11,16 +12,10 @@ from xian_compiler_core import compile_contract_artifact
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TOKEN_FACTORY_PATH = REPO_ROOT / "contracts" / "token_factory.s.py"
 TOKEN_TEMPLATE_PATH = (
-    REPO_ROOT
-    / "contracts"
-    / "templates"
-    / "token_factory_xsc001_token_template.s.py"
+    REPO_ROOT / "contracts" / "templates" / "token_factory_xsc001_token_template.s.py"
 )
 CONTRACT_TEMPLATE_PATH = (
-    REPO_ROOT
-    / "contracts"
-    / "templates"
-    / "token_factory_contract_template.s.py"
+    REPO_ROOT / "contracts" / "templates" / "token_factory_contract_template.s.py"
 )
 TOKEN_TEMPLATE_MODULE = "__TEMPLATE__"
 VM_PROFILE = "xian_vm_v2"
@@ -41,21 +36,48 @@ def _chunked_python_string(name: str, value: str) -> str:
     return "\n".join(lines)
 
 
+def permit_extension() -> str:
+    """Reuse the native permit and its allowance writer without importing currency."""
+    currency = REPO_ROOT / "contracts" / "currency.s.py"
+    module = ast.parse(currency.read_text(encoding="utf-8"))
+    definitions = {}
+    for node in module.body:
+        if isinstance(node, ast.FunctionDef):
+            definitions[node.name] = node
+        elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            definitions[node.targets[0].id] = node
+    hooks = TOKEN_TEMPLATE_PATH.with_name("token_factory_permit_hooks.s.py")
+    blocks = [hooks.read_text(encoding="utf-8")]
+    for name in ("permit_nonces", "set_allowance", "permit"):
+        blocks.append(ast.unparse(definitions[name]))
+    return "\n\n".join(blocks)
+
+
 def render_generated_block() -> str:
     source = TOKEN_TEMPLATE_PATH.read_text(encoding="utf-8")
     artifacts = compile_contract_artifact(
         TOKEN_TEMPLATE_MODULE, source, vm_profile=VM_PROFILE
     )
 
+    base = artifacts["source"]
+    extended = compile_contract_artifact(
+        TOKEN_TEMPLATE_MODULE,
+        source + "\n\n" + permit_extension(),
+        vm_profile=VM_PROFILE,
+    )["source"]
+    if not extended.startswith(base):
+        raise ValueError("The permit extension changed the base token source.")
+
     lines = [
         GENERATED_START_MARKER,
         (
             "# Source of truth: "
-            "contracts/templates/token_factory_xsc001_token_template.s.py. "
+            "contracts/templates/ and contracts/currency.s.py. "
             "Regenerate via `uv run --project ../xian-cli python "
             "./scripts/generate_token_factory_artifacts.py --write`."
         ),
-        _chunked_python_string("XSC001_TOKEN_SOURCE", artifacts["source"]),
+        _chunked_python_string("XSC001_TOKEN_SOURCE", base),
+        _chunked_python_string("XSC006_PERMIT_SOURCE", extended[len(base) :]),
         GENERATED_END_MARKER,
     ]
     return "\n".join(lines)
@@ -88,8 +110,7 @@ def verify_token_factory_artifacts() -> None:
         raise SystemExit(
             "token_factory generated artifacts are stale; run "
             "`uv run --project ../xian-cli python "
-            "./scripts/generate_token_factory_artifacts.py --write`\n"
-            + diff
+            "./scripts/generate_token_factory_artifacts.py --write`\n" + diff
         )
 
 
