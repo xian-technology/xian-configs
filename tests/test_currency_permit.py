@@ -218,7 +218,7 @@ def test_x402_requires_a_permit_capable_token(accounts, factory, settlement):
     token = factory("con_plain")
     assert not settlement.supports_token(token_contract="con_absent")
     assert not settlement.supports_token(token_contract="con_plain")
-    with pytest.raises(AssertionError, match="XSC-006"):
+    with pytest.raises(AssertionError, match="XSC-002"):
         settlement.settle(**payment(wallet, "con_plain"), signer="relay")
     assert token.balance_of(address=wallet.public_key) == 20
 

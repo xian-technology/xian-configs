@@ -62,7 +62,7 @@ XSC001_TOKEN_SOURCE = (
     "  balances[to] += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': am"
     'ount})'
 )
-XSC006_PERMIT_SOURCE = (
+XSC002_PERMIT_SOURCE = (
     "\n\ndef validate_account(account: str):\n    require_account(account)\n    assert ':' not in"
     " account and '.' not in account, 'Invalid permit spender.'\npermit_nonces = Hash(default_"
     'value=0)\n\ndef set_allowance(owner: str, spender: str, amount: decimal):\n    assert amoun'
@@ -95,7 +95,7 @@ def resolve_controller(address: Any, field_name: str):
 def build_token_source(enable_permits: bool):
     assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
     if enable_permits:
-        return XSC001_TOKEN_SOURCE + XSC006_PERMIT_SOURCE
+        return XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
     return XSC001_TOKEN_SOURCE
 
 

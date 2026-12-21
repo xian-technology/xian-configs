@@ -26,7 +26,7 @@ def resolve_controller(address: Any, field_name: str):
 def build_token_source(enable_permits: bool):
     assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
     if enable_permits:
-        return XSC001_TOKEN_SOURCE + XSC006_PERMIT_SOURCE
+        return XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
     return XSC001_TOKEN_SOURCE
 
 

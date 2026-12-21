@@ -77,7 +77,7 @@ def render_generated_block() -> str:
             "./scripts/generate_token_factory_artifacts.py --write`."
         ),
         _chunked_python_string("XSC001_TOKEN_SOURCE", base),
-        _chunked_python_string("XSC006_PERMIT_SOURCE", extended[len(base) :]),
+        _chunked_python_string("XSC002_PERMIT_SOURCE", extended[len(base) :]),
         GENERATED_END_MARKER,
     ]
     return "\n".join(lines)

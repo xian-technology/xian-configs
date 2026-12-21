@@ -5,7 +5,7 @@ the factory. `token_factory_contract_template.s.py` owns the factory wrapper.
 The generator embeds the canonical child source into `../token_factory.s.py`;
 edit these inputs and regenerate the contract.
 
-`create_token(..., enable_permits=True)` appends the optional XSC006
+`create_token(..., enable_permits=True)` appends the optional XSC002
 extension at deployment. The generator compiles both variants, verifies
 that the standard source is an exact prefix, then embeds only the extra
 source alongside the base token. The default is `False`.
