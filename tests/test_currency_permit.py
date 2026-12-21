@@ -22,7 +22,7 @@ def accounts(tmp_path):
         client.submit(
             (CONTRACTS / "currency.s.py").read_text(),
             name="currency",
-            constructor_args={"vk": wallet.public_key},
+            constructor_args={"initial_balances": {wallet.public_key: 1000}},
         )
         client.raw_driver.set(
             "_accounts.policy", {"version": 2, "transition_chi": 4096}

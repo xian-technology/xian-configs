@@ -15,7 +15,6 @@
       "name": "currency",
       "owner": null,
       "constructor_args": {
-        "vk": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e",
         "initial_balances": {
           "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": "11111111.10",
           "team_lock": "66666666.60",

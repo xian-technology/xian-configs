@@ -27,7 +27,7 @@ INVALID_DAYS = [
 def client(tmp_path):
     client = ContractingClient(storage_home=tmp_path)
     for name, args in [
-        ("currency", {"vk": "founder"}),
+        ("currency", {"initial_balances": {"founder": "11111111.1"}}),
         ("dao", {}),
         ("rewards", {}),
         ("chi_cost", {"initial_rate": 20}),

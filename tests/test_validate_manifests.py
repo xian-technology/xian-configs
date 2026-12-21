@@ -623,3 +623,32 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
     assert state["_accounts.policy"] == bundle["account_registry"]["policy"]
     for address, record in records.items():
         assert state[f"_accounts.records:{address}"] == record
+
+
+@pytest.mark.parametrize(
+    ("network", "field"),
+    [
+        ("local", "vk"),
+        ("local-matrict", "token_metadata"),
+        ("mainnet", "local_founder_account"),
+        ("local", "local_founder_account"),
+        ("local-matrict", "initial_balances"),
+    ],
+)
+def test_currency_bundle_requires_explicit_allocations(
+    tmp_path, monkeypatch, network, field
+):
+    directory = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    path = directory / f"contracts_{network}.json"
+    bundle = json.loads(path.read_text())
+    currency = validate_manifests.find_contract(
+        bundle["contracts"], "currency", bundle_path=path
+    )
+    if field == "local_founder_account":
+        currency[field] = "ab" * 32
+    else:
+        currency["constructor_args"][field] = {}
+    path.write_text(json.dumps(bundle))
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    with pytest.raises(SystemExit, match="currency"):
+        validate_manifests.validate_contract_bundles()

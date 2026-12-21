@@ -23,7 +23,7 @@ def factory(tmp_path):
         client.submit(
             (CONTRACTS / f"{name}.s.py").read_text(),
             name=name,
-            constructor_args={"vk": "alice"} if name == "currency" else {},
+            constructor_args={"initial_balances": {"alice": 1000}} if name == "currency" else {},
         )
     yield client, client.get_contract_proxy("token_factory")
     client.flush()

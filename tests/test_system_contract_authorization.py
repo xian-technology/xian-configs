@@ -1,3 +1,4 @@
+import json
 import os
 from decimal import ROUND_DOWN, Decimal, localcontext
 from pathlib import Path
@@ -12,6 +13,13 @@ NODE1 = "a1" * 32
 NODE2 = "b2" * 32
 NODE3 = "c3" * 32
 CANDIDATE = "d4" * 32
+CURRENCY_ARGS = {
+    "initial_balances": {
+        "founder": "11111111.1",
+        "team_lock": "66666666.6",
+        "dao": "33333333.3",
+    }
+}
 MAX_VALIDATOR_POWER = 10**12
 MAX_TOTAL_VOTING_POWER = (2**63 - 1) // 8
 
@@ -54,7 +62,7 @@ def test_dao_payout_requires_validators(client):
         client,
         "currency",
         "currency.s.py",
-        {"vk": "founder"},
+        CURRENCY_ARGS,
     )
     dao = submit_contract(client, "dao", "dao.s.py")
 
@@ -80,7 +88,7 @@ def test_dao_payout_requires_validators(client):
     ("owner", "message"), [("", "non-empty"), ("A" * 64, "canonical lowercase")]
 )
 def test_foundation_rejects_invalid_initial_owner(client, owner, message):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     with pytest.raises(AssertionError, match=message):
         submit_contract(client, "foundation", "foundation.s.py", {"vk": owner})
 
@@ -91,7 +99,7 @@ def test_foundation_rejects_invalid_initial_owner(client, owner, message):
 def test_invalid_foundation_rotation_preserves_withdrawal_and_rotation(
     client, owner, message
 ):
-    currency = submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    currency = submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     foundation = submit_contract(
         client, "foundation", "foundation.s.py", {"vk": "founder"}
     )
@@ -118,44 +126,80 @@ def test_invalid_foundation_rotation_preserves_withdrawal_and_rotation(
     assert currency.balance_of(address=NODE1) == 15
 
 
-def test_currency_default_seed_preserves_distribution(client):
+@pytest.mark.parametrize("network", ["local", "local-matrict"])
+def test_local_currency_distribution(client, network):
+    bundle = json.loads((CONTRACTS_DIR / f"contracts_{network}.json").read_text())
+    entry = next(c for c in bundle["contracts"] if c["name"] == "currency")
+    assert set(entry["constructor_args"]) == {"initial_balances"}
     currency = submit_contract(
-        client,
-        "currency",
-        "currency.s.py",
-        {"vk": "founder"},
+        client, "currency", "currency.s.py", entry["constructor_args"]
     )
-
-    assert currency.balance_of(address="founder") == Decimal("11111111.1")
+    assert currency.balance_of(address=entry["local_founder_account"]) == Decimal(
+        "11111111.1"
+    )
     assert currency.balance_of(address="team_lock") == Decimal("66666666.6")
     assert currency.balance_of(address="dao") == Decimal("33333333.3")
     assert currency.metadata["total_supply"] == 111111111
 
 
-def test_currency_seed_accepts_configured_genesis_balances(client):
+def test_currency_seed_uses_only_configured_genesis_balances(client):
     currency = submit_contract(
         client,
         "currency",
         "currency.s.py",
-        {
-            "vk": "founder",
-            "initial_balances": {
-                "alice": "1.25",
-                "bob": "2.50",
-                "dao": "3.75",
-            },
-            "token_metadata": {
-                "token_website": "https://xian.org/mainnet",
-            },
-        },
+        {"initial_balances": {"alice": "1.25", "bob": "2.50", "dao": "3.75"}},
     )
-
     assert currency.balance_of(address="founder") == 0
+    assert currency.balance_of(address="team_lock") == 0
     assert currency.balance_of(address="alice") == Decimal("1.25")
     assert currency.balance_of(address="bob") == Decimal("2.50")
     assert currency.balance_of(address="dao") == Decimal("3.75")
     assert currency.metadata["total_supply"] == Decimal("7.50")
-    assert currency.metadata["token_website"] == "https://xian.org/mainnet"
+    assert currency.metadata["operator"] is None
+    assert "set_operator" not in dir(currency)
+
+
+@pytest.mark.parametrize(
+    ("balances", "error"),
+    [
+        ({}, "empty"),
+        ({"alice": True}, "boolean"),
+        ({"alice": 10, "bob": "-1"}, "negative"),
+        ({"alice": 0}, "positive"),
+    ],
+)
+def test_currency_seed_rejects_invalid_balances(client, balances, error):
+    with pytest.raises(AssertionError, match=error):
+        submit_contract(
+            client, "currency", "currency.s.py", {"initial_balances": balances}
+        )
+
+
+def test_currency_display_metadata_is_governed(client):
+    currency = submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
+    for key in (
+        "token_name",
+        "token_symbol",
+        "token_logo_url",
+        "token_logo_svg",
+        "token_website",
+    ):
+        with pytest.raises(AssertionError, match="governance"):
+            currency.change_metadata(key=key, value="bad", signer="team_lock")
+        currency.change_metadata(key=key, value="new", signer="governance")
+        assert currency.metadata[key] == "new"
+    for key in ("total_supply", "operator", "unknown"):
+        original = currency.metadata[key]
+        with pytest.raises(AssertionError, match="display"):
+            currency.change_metadata(key=key, value="bad", signer="governance")
+        assert currency.metadata[key] == original
+
+
+def test_currency_is_recognized_by_the_sdk():
+    from xian_py.validator import validate_contract
+
+    valid, errors = validate_contract((CONTRACTS_DIR / "currency.s.py").read_text())
+    assert valid, errors
 
 
 def test_chi_cost_default_rate(client):
@@ -244,7 +288,7 @@ def test_rewards_seed_validates_the_initial_split(client):
 
 
 def _deploy_validators(client, constructor_args=None):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     submit_contract(client, "dao", "dao.s.py")
     submit_contract(client, "rewards", "rewards.s.py")
     submit_contract(client, "chi_cost", "chi_cost.s.py", {"initial_rate": 20})
@@ -354,7 +398,7 @@ def test_automatic_selection_keeps_announced_validator_until_leave(client):
 
 @pytest.mark.parametrize("required", [0, -1, 3])
 def test_vault_seed_requires_attainable_positive_quorum(client, required):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     with pytest.raises(AssertionError, match="Requirement"):
         submit_contract(
             client,
@@ -365,7 +409,7 @@ def test_vault_seed_requires_attainable_positive_quorum(client, required):
 
 
 def test_vault_cannot_remove_last_owner(client):
-    currency = submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    currency = submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -379,6 +423,7 @@ def test_vault_cannot_remove_last_owner(client):
     assert vault.owner_count.get() == 1
     assert vault.required_signatures.get() == 1
     assert vault.owners["alice"] is True
+    assert "change_currency_metadata" not in dir(vault)
     vault.submit_transaction(to="alice", amount=1, signer="alice")
     vault.execute_transaction(tx_id=2, signer="alice")
     assert currency.balance_of(address="alice") == 1
@@ -386,7 +431,7 @@ def test_vault_cannot_remove_last_owner(client):
 
 @pytest.mark.parametrize("owners", ["", "alice,alice", "alice, ,bob", "B" * 64])
 def test_vault_seed_requires_distinct_valid_owners(client, owners):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     with pytest.raises(AssertionError, match="owner|canonical lowercase"):
         submit_contract(
             client,
@@ -449,6 +494,22 @@ def test_slashing_keeps_nonnegative_balances_and_conserves_value(
         )
         assert 0 <= record["total_delegated"] - sum(values) < Decimal("3e-30")
     assert currency.balance_of(address="validators") == record["total_bond"]
+
+
+def test_governance_executes_currency_metadata_proposal(client):
+    currency, _ = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
+    governance = submit_contract(
+        client, "governance", "governance.s.py", {"membership_contract_name": "validators"}
+    )
+    governance.propose_contract_call(
+        target_contract="currency",
+        target_function="change_metadata",
+        kwargs={"key": "token_name", "value": "Approved"},
+        signer=NODE1,
+    )
+    assert currency.metadata["token_name"] == "XIAN"
+    governance.vote(proposal_id=1, support=True, signer=NODE2)
+    assert currency.metadata["token_name"] == "Approved"
 
 
 def test_governance_rejects_non_boolean_emergency_and_vote_values(client):
@@ -552,7 +613,7 @@ def test_state_patch_can_be_approved_through_activation_height(client, vote_heig
 
 
 def test_vault_counts_only_current_owners_toward_transaction_quorum(client):
-    currency = submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    currency = submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -576,7 +637,7 @@ def test_vault_counts_only_current_owners_toward_transaction_quorum(client):
 
 
 def test_vault_approvals_and_execution_are_single_use(client):
-    currency = submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    currency = submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -598,7 +659,7 @@ def test_vault_approvals_and_execution_are_single_use(client):
 
 
 def test_vault_owner_changes_keep_count_and_quorum_consistent(client):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -633,7 +694,7 @@ def test_vault_owner_changes_keep_count_and_quorum_consistent(client):
 
 
 def test_vault_quorum_can_revoke_an_unaccepted_invitation(client):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -657,7 +718,7 @@ def test_vault_quorum_can_revoke_an_unaccepted_invitation(client):
 def test_vault_quorum_changes_require_positive_attainable_value(
     client, requirement, allowed
 ):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -679,7 +740,7 @@ def test_vault_quorum_changes_require_positive_attainable_value(
 
 @pytest.mark.parametrize("new_owner", ["", " ", "\t", "B" * 64])
 def test_vault_cannot_add_invalid_owner(client, new_owner):
-    submit_contract(client, "currency", "currency.s.py", {"vk": "founder"})
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     vault = submit_contract(
         client,
         "team_lock",
@@ -830,7 +891,7 @@ def test_stake_weighted_power_is_capped(client):
         client,
         "currency",
         "currency.s.py",
-        {"vk": "founder", "initial_balances": {NODE1: MAX_VALIDATOR_POWER * 2}},
+        {"initial_balances": {NODE1: MAX_VALIDATOR_POWER * 2}},
     )
     submit_contract(client, "dao", "dao.s.py")
     submit_contract(client, "rewards", "rewards.s.py")
