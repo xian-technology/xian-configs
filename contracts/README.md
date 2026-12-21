@@ -83,6 +83,43 @@ An approval in that block is available to the block's commit-boundary patch
 phase. After that height, members must submit a new proposal with a future
 activation height and matching patch bundle.
 
+## Protocol upgrades
+
+The chain's execution schedule (`__execution_policy`) names the protocol each
+height runs under. Every bundle pins the timing of its genesis schedule in a
+top-level `execution_schedule` object beside `contracts` and `extension`:
+`min_lead_blocks` (the node's floor between an upgrade's approval and its
+activation) and `cancel_cutoff_blocks` (an upgrade can be cancelled until this
+many blocks before it activates). Both are fixed at genesis. Public networks
+use 10,000 / 1,000. The local bundles use 20 / 5, so localnets can rehearse an
+upgrade in minutes.
+
+Governance approves protocol changes at its normal or emergency threshold:
+
+- `propose_protocol_upgrade(protocol, components, activation_height, summary,
+  uri, emergency)` names the new protocol number (at least 2) and its eight
+  components (`execution_revision`, `gas_schedule`, `bytecode_version`,
+  `set_codec`, `compiler_admission_revision`, `tx_admission_revision`,
+  `account_authorization_revision`, `state_root`). The activation height must
+  lie at least `min_upgrade_delay_blocks` (emergency:
+  `emergency_upgrade_delay_blocks`) after the proposal's block.
+- `propose_protocol_cancel(protocol, summary, emergency)` removes the upcoming
+  upgrade to that protocol.
+
+The bundles pin both delays and `upgrade_lead_floor_blocks`, which must equal
+the genesis `min_lead_blocks`. Public networks use 1,209,600 / 86,400 / 10,000
+blocks; the local bundles 40 / 20 / 20. The contract defaults are the public
+values.
+
+On approval, governance only marks the proposal in `protocol_changes[block,
+proposal_id]` and emits `ProtocolChangeApproved`. The node applies marked
+proposals to the schedule at the end of that block and writes the outcome to
+the proposal's status: `scheduled` for an upgrade, `applied` for a cancel
+(and `cancelled` for the upgrade it removes), or `refused` when the node's
+rules reject it. For example, an approval later than `min_lead_blocks` before
+the activation height is refused. Contracts cannot read the schedule; clients
+query `/execution_schedule` and `/protocol_status` on a node.
+
 ## Validator and account keys
 
 To build a strict genesis from a contract bundle, add a top-level

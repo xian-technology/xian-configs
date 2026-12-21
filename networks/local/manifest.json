@@ -13,6 +13,11 @@
     "max_tx_chi": 200000,
     "max_block_chi": 3000000
   },
+  "execution_schedule": {
+    "min_lead_blocks": 20,
+    "cancel_cutoff_blocks": 5
+  },
+  "replay_floor": null,
   "runtime_features": {
     "zk": false
   }

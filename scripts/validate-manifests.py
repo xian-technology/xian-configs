@@ -60,7 +60,18 @@ REQUIRED_GOVERNANCE_CONSTRUCTOR_ARGS = (
     "emergency_threshold_numerator",
     "emergency_threshold_denominator",
     "emergency_patch_delay_blocks",
+    "min_upgrade_delay_blocks",
+    "emergency_upgrade_delay_blocks",
+    "upgrade_lead_floor_blocks",
 )
+EXECUTION_SCHEDULE_TIMING_KEYS = ("min_lead_blocks", "cancel_cutoff_blocks")
+# Governance's protocol-upgrade delays, normal before emergency before floor.
+UPGRADE_LEAD_TIME_KEYS = (
+    "min_upgrade_delay_blocks",
+    "emergency_upgrade_delay_blocks",
+    "upgrade_lead_floor_blocks",
+)
+EXECUTION_POLICY_KEY = "__execution_policy"
 
 try:
     from xian.account_registry import RECORD_PREFIX, validate_account_genesis
@@ -227,6 +238,7 @@ def validate_governance_config(
         "proposal_expiry_days",
         "min_patch_delay_blocks",
         "emergency_patch_delay_blocks",
+        *UPGRADE_LEAD_TIME_KEYS,
     ):
         value = governance_args[key]
         if not _is_positive_integer(value):
@@ -234,6 +246,44 @@ def validate_governance_config(
                 f"{label} governance {key} must be a positive integer in {bundle_path}"
             )
     return governance_args
+
+
+def bundle_execution_schedule(payload: dict, *, bundle_path: Path) -> dict:
+    """The genesis schedule timing a bundle's genesis is built with."""
+    timing = payload.get("execution_schedule")
+    if (
+        not isinstance(timing, dict)
+        or tuple(timing) != EXECUTION_SCHEDULE_TIMING_KEYS
+        or not all(_is_positive_integer(value) for value in timing.values())
+        or timing["cancel_cutoff_blocks"] >= timing["min_lead_blocks"]
+    ):
+        raise SystemExit(
+            "contract bundle must pin execution_schedule as positive integer "
+            "min_lead_blocks and cancel_cutoff_blocks, the cutoff below the lead, "
+            f"in {bundle_path}"
+        )
+    return timing
+
+
+def validate_upgrade_lead_times(
+    contracts: list[dict], timing: dict, *, bundle_path: Path
+) -> None:
+    governance = find_contract(contracts, "governance", bundle_path=bundle_path)
+    args = governance.get("constructor_args") or {}
+    for key in UPGRADE_LEAD_TIME_KEYS:
+        if not _is_positive_integer(args.get(key)):
+            raise SystemExit(f"governance must pin a positive {key} in {bundle_path}")
+    normal, emergency, floor = (args[key] for key in UPGRADE_LEAD_TIME_KEYS)
+    if floor != timing["min_lead_blocks"]:
+        raise SystemExit(
+            "governance upgrade_lead_floor_blocks must equal the genesis "
+            f"min_lead_blocks in {bundle_path}"
+        )
+    if not floor <= emergency <= normal:
+        raise SystemExit(
+            "governance upgrade lead times must not decrease from the floor to the "
+            f"emergency and normal delays in {bundle_path}"
+        )
 
 
 def validate_currency_allocations(
@@ -297,6 +347,11 @@ def validate_contract_bundles() -> None:
         if not isinstance(contracts, list) or not contracts:
             raise SystemExit(f"contract bundle has no contracts array: {bundle_path}")
         validate_validator_coordinator(contracts, bundle_path=bundle_path)
+        validate_upgrade_lead_times(
+            contracts,
+            bundle_execution_schedule(payload, bundle_path=bundle_path),
+            bundle_path=bundle_path,
+        )
         validate_currency_allocations(contracts, bundle_name=bundle_name, bundle_path=bundle_path)
 
         validators_contract = next(
@@ -413,6 +468,37 @@ def validate_pinned_fee_policy(manifest_path: Path, manifest: dict) -> None:
         )
 
 
+def validate_execution_schedule(manifest_path: Path, manifest: dict) -> None:
+    """A manifest declares its genesis schedule timing and its replay floor."""
+    if "replay_floor" not in json.loads(manifest_path.read_text()):
+        raise SystemExit(
+            "canonical network manifests must declare replay_floor (null until a "
+            f"certified snapshot exists) in {manifest_path}"
+        )
+    bundle = manifest["genesis"]["bundle"]
+    bundle_path = REPO_ROOT / "contracts" / f"contracts_{bundle}.json"
+    payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    if manifest["execution_schedule"] != bundle_execution_schedule(
+        payload, bundle_path=bundle_path
+    ):
+        raise SystemExit(
+            "network manifest execution_schedule must match the genesis schedule "
+            f"timing of the {bundle} bundle in {manifest_path}"
+        )
+
+
+def validate_rendered_execution_schedule(
+    manifest_path: Path, manifest: dict, genesis: dict
+) -> None:
+    schedule = _genesis_state(genesis).get(EXECUTION_POLICY_KEY) or {}
+    rendered = {key: schedule.get(key) for key in EXECUTION_SCHEDULE_TIMING_KEYS}
+    if rendered != manifest["execution_schedule"]:
+        raise SystemExit(
+            "network manifest execution_schedule must match the genesis schedule "
+            f"{rendered} in {manifest_path}"
+        )
+
+
 def _genesis_state(genesis: dict) -> dict:
     return {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
 
@@ -515,6 +601,7 @@ def validate_pinned_genesis(manifest_path: Path, manifest: dict) -> None:
         runtime_features=manifest["runtime_features"],
         fee_policy=manifest["fee_policy"],
     )
+    validate_rendered_execution_schedule(manifest_path, manifest, rendered)
     if pinned is not None:
         built = genesis_sha256(rendered)
         if built != pinned:
@@ -654,6 +741,7 @@ def validate_network_manifests() -> None:
         if manifest["name"] != network:
             raise SystemExit(f"manifest name must match its network directory in {manifest_path}")
         validate_pinned_fee_policy(manifest_path, manifest)
+        validate_execution_schedule(manifest_path, manifest)
         validate_pinned_genesis(manifest_path, manifest)
         if manifest.get("runtime_features") != {"zk": False}:
             raise SystemExit(f"default network must disable private pools in {manifest_path}")

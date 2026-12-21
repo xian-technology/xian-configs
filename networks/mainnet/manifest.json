@@ -16,6 +16,11 @@
     "max_tx_chi": 200000,
     "max_block_chi": 3000000
   },
+  "execution_schedule": {
+    "min_lead_blocks": 10000,
+    "cancel_cutoff_blocks": 1000
+  },
+  "replay_floor": null,
   "genesis_build": {
     "status": "draft-rehearsal",
     "allocation_source": "../../contracts/mainnet_allocations.json",

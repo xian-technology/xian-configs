@@ -652,3 +652,145 @@ def test_currency_bundle_requires_explicit_allocations(
     monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
     with pytest.raises(SystemExit, match="currency"):
         validate_manifests.validate_contract_bundles()
+
+
+GOVERNANCE_UPGRADE_TIMES = {
+    "local": (40, 20, 20),
+    "local-matrict": (40, 20, 20),
+    "mainnet": (1_209_600, 86_400, 10_000),
+}
+GENESIS_SCHEDULE_TIMING = {
+    "local": {"min_lead_blocks": 20, "cancel_cutoff_blocks": 5},
+    "local-matrict": {"min_lead_blocks": 20, "cancel_cutoff_blocks": 5},
+    "mainnet": {"min_lead_blocks": 10_000, "cancel_cutoff_blocks": 1_000},
+}
+
+
+@pytest.mark.parametrize("network", sorted(GENESIS_SCHEDULE_TIMING))
+def test_bundles_pin_the_genesis_schedule_timing_and_governance_lead_times(network):
+    bundle_path = ROOT / "contracts" / f"contracts_{network}.json"
+    bundle = json.loads(bundle_path.read_text())
+    assert bundle["execution_schedule"] == GENESIS_SCHEDULE_TIMING[network]
+    governance = validate_manifests.find_contract(
+        bundle["contracts"], "governance", bundle_path=bundle_path
+    )["constructor_args"]
+    assert (
+        governance["min_upgrade_delay_blocks"],
+        governance["emergency_upgrade_delay_blocks"],
+        governance["upgrade_lead_floor_blocks"],
+    ) == GOVERNANCE_UPGRADE_TIMES[network]
+
+
+def _broken_bundle(tmp_path, monkeypatch, network, change):
+    directory = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    path = directory / f"contracts_{network}.json"
+    bundle = json.loads(path.read_text())
+    change(bundle)
+    path.write_text(json.dumps(bundle))
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+
+
+def _governance_args(bundle):
+    return next(c for c in bundle["contracts"] if c["name"] == "governance")[
+        "constructor_args"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "message"),
+    [
+        (None, "must pin execution_schedule"),
+        ({"min_lead_blocks": 20}, "must pin execution_schedule"),
+        ({"min_lead_blocks": 20, "cancel_cutoff_blocks": 20}, "must pin execution_schedule"),
+        ({"min_lead_blocks": 20, "cancel_cutoff_blocks": True}, "must pin execution_schedule"),
+        (
+            {"min_lead_blocks": 20, "cancel_cutoff_blocks": 5, "version": 1},
+            "must pin execution_schedule",
+        ),
+    ],
+)
+def test_bundle_execution_schedule_timing_is_validated(
+    tmp_path, monkeypatch, schedule, message
+):
+    def change(bundle):
+        if schedule is None:
+            bundle.pop("execution_schedule")
+        else:
+            bundle["execution_schedule"] = schedule
+
+    _broken_bundle(tmp_path, monkeypatch, "local", change)
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_contract_bundles()
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"upgrade_lead_floor_blocks": None}, "must pin a positive upgrade_lead_floor_blocks"),
+        ({"min_upgrade_delay_blocks": True}, "must pin a positive min_upgrade_delay_blocks"),
+        ({"upgrade_lead_floor_blocks": 21}, "must equal the genesis min_lead_blocks"),
+        ({"emergency_upgrade_delay_blocks": 41}, "lead times must not decrease"),
+    ],
+)
+def test_governance_upgrade_lead_times_follow_the_genesis_schedule(
+    tmp_path, monkeypatch, changes, message
+):
+    def change(bundle):
+        args = _governance_args(bundle)
+        for key, value in changes.items():
+            if value is None:
+                args.pop(key)
+            else:
+                args[key] = value
+
+    _broken_bundle(tmp_path, monkeypatch, "local-matrict", change)
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_contract_bundles()
+
+
+@pytest.mark.parametrize("network", ["local", "mainnet"])
+def test_manifests_declare_the_genesis_schedule_timing_and_replay_floor(network):
+    raw = json.loads((ROOT / "networks" / network / "manifest.json").read_text())
+    assert raw["replay_floor"] is None
+    assert raw["execution_schedule"] == GENESIS_SCHEDULE_TIMING[network]
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        (
+            {"execution_schedule": {"min_lead_blocks": 10_000, "cancel_cutoff_blocks": 1_000}},
+            "execution_schedule must match the genesis",
+        ),
+        ({"execution_schedule": None}, "execution_schedule must match the genesis"),
+    ],
+)
+def test_manifest_execution_schedule_must_match_the_genesis_schedule(
+    tmp_path, changes, message
+):
+    path, manifest = _local_manifest(tmp_path, **changes)
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_execution_schedule(path, manifest)
+
+
+def test_manifest_must_declare_its_replay_floor(tmp_path):
+    path, _ = _local_manifest(tmp_path)
+    raw = json.loads(path.read_text())
+    raw.pop("replay_floor")
+    path.write_text(json.dumps(raw))
+    with pytest.raises(SystemExit, match="must declare replay_floor"):
+        validate_manifests.validate_execution_schedule(path, read_network_manifest(path))
+
+
+@pytest.mark.parametrize("schedule", [None, {"min_lead_blocks": 20, "cancel_cutoff_blocks": 4}])
+def test_rendered_genesis_schedule_must_match_the_manifest(tmp_path, schedule):
+    path, manifest = _local_manifest(tmp_path)
+    rows = [] if schedule is None else [{"key": "__execution_policy", "value": schedule}]
+    genesis = {"abci_genesis": {"genesis": rows}}
+    with pytest.raises(SystemExit, match="must match the genesis schedule"):
+        validate_manifests.validate_rendered_execution_schedule(path, manifest, genesis)
+
+    rows = [{"key": "__execution_policy", "value": manifest["execution_schedule"]}]
+    validate_manifests.validate_rendered_execution_schedule(
+        path, manifest, {"abci_genesis": {"genesis": rows}}
+    )

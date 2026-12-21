@@ -7,7 +7,7 @@ import pytest
 from contracting.local import ContractingClient
 from xian_runtime_types.decimal import ContractingDecimal
 from xian_runtime_types.time import Datetime
-from xian_vm_core import execute_tx
+from xian_vm_core import NEWEST_RELEASE_PROTOCOL, execute_tx
 
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "contracts" / "time_checkpoints.s.py"
@@ -176,6 +176,7 @@ def test_public_requests_pay_normal_native_fees_without_partial_intents(registry
             meter=True,
             charge_fees=True,
             chi_budget=1000,
+            protocol=NEWEST_RELEASE_PROTOCOL,
         )
 
     refused = paid_request()

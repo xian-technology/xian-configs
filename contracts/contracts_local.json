@@ -1,5 +1,9 @@
 {
   "extension": ".s.py",
+  "execution_schedule": {
+    "min_lead_blocks": 20,
+    "cancel_cutoff_blocks": 5
+  },
   "contracts": [
     {
       "name": "time_checkpoints",
@@ -97,7 +101,10 @@
       "name": "governance",
       "owner": null,
       "constructor_args": {
-        "membership_contract_name": "validators"
+        "membership_contract_name": "validators",
+        "min_upgrade_delay_blocks": 40,
+        "emergency_upgrade_delay_blocks": 20,
+        "upgrade_lead_floor_blocks": 20
       }
     }
   ]

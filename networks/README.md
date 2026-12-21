@@ -21,6 +21,12 @@
   and one block can execute in every fee mode, so they are a network decision,
   not a node default. `scripts/validate-manifests.py` rejects a manifest
   without them.
+- Every manifest declares `execution_schedule`
+  (`min_lead_blocks`, `cancel_cutoff_blocks`): the timing of its genesis
+  execution schedule. It must equal the bundle's `execution_schedule` and the
+  rendered genesis. `replay_floor` is `null` at launch. Once old protocols are
+  retired, it names the certified snapshot that current releases start from:
+  `{"height": int, "snapshot_sha256": "<hex>", "protocol": int}`.
 - `genesis_sha256` pins a network's genesis: the SHA-256 of the exact
   `config/genesis.json` bytes in canonical encoding. The operator bundle must
   match this digest. Remote deployment checks the prepared node home's genesis

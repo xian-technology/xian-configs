@@ -1,5 +1,9 @@
 {
   "extension": ".s.py",
+  "execution_schedule": {
+    "min_lead_blocks": 10000,
+    "cancel_cutoff_blocks": 1000
+  },
   "contracts": [
     {
       "name": "time_checkpoints",
@@ -110,7 +114,10 @@
         "min_patch_delay_blocks": 20,
         "emergency_threshold_numerator": 1,
         "emergency_threshold_denominator": 1,
-        "emergency_patch_delay_blocks": 5
+        "emergency_patch_delay_blocks": 5,
+        "min_upgrade_delay_blocks": 1209600,
+        "emergency_upgrade_delay_blocks": 86400,
+        "upgrade_lead_floor_blocks": 10000
       }
     }
   ]

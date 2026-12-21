@@ -28,7 +28,7 @@ def _paid_transfer(client: ContractingClient, contract: str, sender: str) -> dic
             "chain_id": "local",
         },
     }
-    [response] = TxProcessor(client=client).process_block(
+    [response] = TxProcessor(client=client, protocol=1).process_block(
         [tx], [transaction_bytes(tx)], fee_policy=TxFeePolicy.paid_metered()
     )
     return response["tx_result"]

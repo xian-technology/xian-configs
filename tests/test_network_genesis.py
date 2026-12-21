@@ -102,3 +102,17 @@ def test_draft_operator_bundles_keep_local_build_intent_and_pin_rendered_genesis
     from xian.node_setup import genesis_sha256
 
     assert bundled["genesis_sha256"] == genesis_sha256(json.loads(genesis.read_text()))
+
+
+@pytest.mark.parametrize("manifest_path", MANIFESTS, ids=lambda path: path.parent.name)
+def test_network_genesis_schedule_matches_the_manifest_and_governance_floor(manifest_path):
+    manifest = json.loads(manifest_path.read_text())
+    genesis = json.loads(_bundle_genesis_bytes(manifest, ROOT / "contracts"))
+    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    schedule = state["__execution_policy"]
+    assert {
+        "min_lead_blocks": schedule["min_lead_blocks"],
+        "cancel_cutoff_blocks": schedule["cancel_cutoff_blocks"],
+    } == manifest["execution_schedule"]
+    assert [entry["protocol"] for entry in schedule["entries"]] == [1]
+    assert state["governance.metadata:upgrade_lead_floor_blocks"] == schedule["min_lead_blocks"]

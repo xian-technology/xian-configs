@@ -8,6 +8,7 @@ proposal_vote_counts = Hash(default_value=0)
 proposal_vote_weights = Hash(default_value=0)
 patches = Hash(default_value=None)
 scheduled_patches = Hash(default_value=False)
+protocol_changes = Hash(default_value=False)
 
 STATUS_PENDING = "pending"
 STATUS_APPROVED = "approved"
@@ -19,6 +20,21 @@ STATUS_APPLIED = "applied"
 
 KIND_STATE_PATCH = "state_patch"
 KIND_CONTRACT_CALL = "contract_call"
+KIND_PROTOCOL_UPGRADE = "protocol_upgrade"
+KIND_PROTOCOL_CANCEL = "protocol_cancel"
+PROTOCOL_KINDS = [KIND_PROTOCOL_UPGRADE, KIND_PROTOCOL_CANCEL]
+
+# The node's schedule entry names exactly these components (vm-core Components).
+PROTOCOL_COMPONENT_NAMES = [
+    "execution_revision",
+    "gas_schedule",
+    "bytecode_version",
+    "set_codec",
+    "compiler_admission_revision",
+    "tx_admission_revision",
+    "account_authorization_revision",
+    "state_root",
+]
 
 ProposalSubmittedEvent = LogEvent(
     "ProposalSubmitted",
@@ -71,6 +87,16 @@ StatePatchScheduledEvent = LogEvent(
     },
 )
 
+ProtocolChangeApprovedEvent = LogEvent(
+    "ProtocolChangeApproved",
+    {
+        "proposal_id": {"type": int, "idx": True},
+        "kind": {"type": str, "idx": True},
+        "protocol": {"type": int, "idx": True},
+        "activation_height": {"type": int},
+    },
+)
+
 
 @construct
 def seed(
@@ -82,6 +108,9 @@ def seed(
     emergency_threshold_numerator: int = 1,
     emergency_threshold_denominator: int = 1,
     emergency_patch_delay_blocks: int = 5,
+    min_upgrade_delay_blocks: int = 1209600,
+    emergency_upgrade_delay_blocks: int = 86400,
+    upgrade_lead_floor_blocks: int = 10000,
 ):
     validate_ratio(approval_threshold_numerator, approval_threshold_denominator)
     validate_ratio(
@@ -93,6 +122,15 @@ def seed(
     assert (
         emergency_patch_delay_blocks > 0
     ), "emergency_patch_delay_blocks must be positive."
+    # The floor equals the genesis schedule's min_lead_blocks; the node refuses
+    # an upgrade that would activate sooner after its approval.
+    assert upgrade_lead_floor_blocks > 0, "upgrade_lead_floor_blocks must be positive."
+    assert (
+        emergency_upgrade_delay_blocks >= upgrade_lead_floor_blocks
+    ), "emergency_upgrade_delay_blocks is below the upgrade lead floor."
+    assert (
+        min_upgrade_delay_blocks >= emergency_upgrade_delay_blocks
+    ), "min_upgrade_delay_blocks is below the emergency upgrade delay."
 
     membership_contract.set(membership_contract_name)
     proposal_count.set(0)
@@ -104,6 +142,9 @@ def seed(
     metadata["emergency_threshold_numerator"] = emergency_threshold_numerator
     metadata["emergency_threshold_denominator"] = emergency_threshold_denominator
     metadata["emergency_patch_delay_blocks"] = emergency_patch_delay_blocks
+    metadata["min_upgrade_delay_blocks"] = min_upgrade_delay_blocks
+    metadata["emergency_upgrade_delay_blocks"] = emergency_upgrade_delay_blocks
+    metadata["upgrade_lead_floor_blocks"] = upgrade_lead_floor_blocks
 
 
 def validate_ratio(numerator: int, denominator: int):
@@ -296,8 +337,12 @@ def approve_proposal(proposal_id: int):
         }
     )
 
-    if proposals[proposal_id, "kind"] == KIND_STATE_PATCH:
+    kind = proposals[proposal_id, "kind"]
+    if kind == KIND_STATE_PATCH:
         approve_state_patch(proposal_id)
+        return
+    if kind in PROTOCOL_KINDS:
+        approve_protocol_change(proposal_id, kind)
         return
 
     execute_contract_call(proposal_id)
@@ -320,6 +365,23 @@ def approve_state_patch(proposal_id: int):
             "bundle_hash": proposals[proposal_id, "bundle_hash"],
             "activation_height": activation_height,
             "emergency": emergency_label,
+        }
+    )
+
+
+def approve_protocol_change(proposal_id: int, kind: str):
+    # The node applies the marked proposal to its execution schedule at the
+    # end of this block and writes the outcome to proposals[id, "status"].
+    protocol_changes[block_num, proposal_id] = True
+    activation_height = proposals[proposal_id, "activation_height"]
+    if activation_height is None:
+        activation_height = 0
+    ProtocolChangeApprovedEvent(
+        {
+            "proposal_id": proposal_id,
+            "kind": kind,
+            "protocol": proposals[proposal_id, "protocol"],
+            "activation_height": activation_height,
         }
     )
 
@@ -406,6 +468,69 @@ def propose_state_patch(
     return get_proposal(proposal_id)
 
 
+def require_protocol_change(protocol: int, emergency: bool):
+    # The int annotations already refuse other types, bools included, at the ABI.
+    require_member()
+    assert isinstance(emergency, bool), "emergency must be a boolean."
+    assert protocol >= 2, "protocol must be at least 2."
+
+
+def validate_protocol_components(components: dict):
+    assert isinstance(components, dict) and len(components) == len(
+        PROTOCOL_COMPONENT_NAMES
+    ), "components must name exactly the eight protocol components."
+    for name in PROTOCOL_COMPONENT_NAMES:
+        assert (
+            name in components
+        ), "components must name exactly the eight protocol components."
+        value = components[name]
+        assert isinstance(value, str) and value, "Each component must be non-empty text."
+
+
+def open_protocol_change(kind: str, protocol: int, summary: str, emergency: bool):
+    proposal_id = next_proposal_id()
+    initialize_proposal(proposal_id, kind, summary, emergency)
+    proposals[proposal_id, "protocol"] = protocol
+    return proposal_id
+
+
+@export
+def propose_protocol_upgrade(
+    protocol: int,
+    components: dict,
+    activation_height: int,
+    summary: str = "",
+    uri: str = "",
+    emergency: bool = False,
+):
+    require_protocol_change(protocol, emergency)
+    validate_protocol_components(components)
+    delay = metadata["min_upgrade_delay_blocks"]
+    if emergency:
+        delay = metadata["emergency_upgrade_delay_blocks"]
+    assert (
+        activation_height >= block_num + delay
+    ), "Upgrade activation_height is too soon."
+    if uri is None:
+        uri = ""
+
+    proposal_id = open_protocol_change(KIND_PROTOCOL_UPGRADE, protocol, summary, emergency)
+    proposals[proposal_id, "activation_height"] = activation_height
+    proposals[proposal_id, "components"] = components
+    proposals[proposal_id, "uri"] = uri
+
+    record_vote(proposal_id, True)
+    return get_proposal(proposal_id)
+
+
+@export
+def propose_protocol_cancel(protocol: int, summary: str = "", emergency: bool = False):
+    require_protocol_change(protocol, emergency)
+    proposal_id = open_protocol_change(KIND_PROTOCOL_CANCEL, protocol, summary, emergency)
+    record_vote(proposal_id, True)
+    return get_proposal(proposal_id)
+
+
 @export
 def propose_contract_call(
     target_contract: str,
@@ -478,6 +603,8 @@ def get_proposal(proposal_id: int):
         "target_contract": proposals[proposal_id, "target_contract"],
         "target_function": proposals[proposal_id, "target_function"],
         "kwargs": proposals[proposal_id, "kwargs"],
+        "protocol": proposals[proposal_id, "protocol"],
+        "components": proposals[proposal_id, "components"],
     }
 
 
