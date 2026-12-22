@@ -103,7 +103,7 @@ class Chain:
             },
         }
         self.height += 1
-        [response] = TxProcessor(client=self.client).process_block(
+        [response] = TxProcessor(client=self.client, protocol=1).process_block(
             [tx], [transaction_bytes(tx)], fee_policy=TxFeePolicy.paid_metered()
         )
         self.client.raw_driver.commit()
