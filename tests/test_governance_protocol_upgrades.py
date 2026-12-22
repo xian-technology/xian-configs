@@ -232,7 +232,7 @@ ABI_INT = "ABI value must be <class 'int'>"
         ({"emergency": "false"}, AssertionError, "emergency must be a boolean"),
         ({"activation_height": True}, TypeError, ABI_INT),
         ({"activation_height": "140"}, TypeError, ABI_INT),
-        ({"components": ["xvm-execution-22"]}, AssertionError, "components must name exactly"),
+        ({"components": ["xvm-execution-23"]}, AssertionError, "components must name exactly"),
         (
             {"components": {**COMPONENTS, "extra": "x"}},
             AssertionError,
