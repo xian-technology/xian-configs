@@ -1675,7 +1675,7 @@ def validate_vote_argument(type_of_vote: str, arg: Any):
         require_no_pending_slash(arg)
         assert seat_available(), "No validator seat available."
     elif type_of_vote == "remove_member":
-        assert arg in active_nodes_list(), "Active only."
+        assert arg in all_validator_accounts(), "Unknown validator."
         require_not_last_active_validator(arg)
     elif type_of_vote == "jail_member":
         member = arg["member"]
@@ -1866,7 +1866,7 @@ def can_jail_member(member: str):
 
 
 def can_remove_member(member: str):
-    return member in active_nodes_list() and is_last_active_validator(member) == False
+    return member in all_validator_accounts() and is_last_active_validator(member) == False
 
 
 def proposal_still_applies(current_vote: dict):

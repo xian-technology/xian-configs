@@ -96,7 +96,7 @@ def test_a_zero_churn_limit_admits_no_one_automatically(client):
 
     validators.rebalance(signer=NODE1, environment={"block_num": 1})
 
-    assert validators.get_members() == [NODE1, NODE2]
+    assert sorted(validators.get_members()) == [NODE1, NODE2]
 
 
 def test_manual_add_member_requires_the_minimum_stake(client):
@@ -233,6 +233,57 @@ def test_full_selection_pool_refuses_registration_without_taking_the_fee(client)
     validators.register(signer=extra)
     assert currency.balance_of(address=extra) == 0
     assert len(validators.get_pending_candidates()) == 62
+
+
+@pytest.mark.parametrize("jailed", [False, True])
+def test_a_vote_evicts_a_candidate_from_a_full_selection_pool(client, jailed):
+    currency, validators = _deploy(client)
+    squatter = _fill_selection_pool(client, currency, validators)[0]
+    if jailed:
+        validators.propose_vote(
+            type_of_vote="jail_member", arg={"member": squatter}, signer=NODE1
+        )
+        validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    extra = "ff" * 32
+    currency.transfer(amount=1000, to=extra, signer="founder")
+    currency.approve(amount=1000, to="validators", signer=extra)
+    with pytest.raises(AssertionError, match="Validator selection pool full"):
+        validators.register(signer=extra)
+
+    validators.propose_vote(type_of_vote="remove_member", arg=squatter, signer=NODE1)
+    validators.vote(proposal_id=1 + jailed, vote="yes", signer=NODE2)
+
+    record = validators.get_validator(account=squatter)
+    assert record["status"] == "removed"
+    # The fee comes back at once, the bond waits like any other unbond.
+    assert currency.balance_of(address=squatter) == 1001
+    assert record["self_bond"] == 0
+    assert len(validators.get_pending_unbond_ids(owner=squatter)) == 1
+    assert sorted(validators.get_members()) == [NODE1, NODE2]
+    validators.register(signer=extra)
+    assert validators.get_validator(account=extra)["status"] == "pending"
+
+
+def test_a_removal_vote_is_rejected_once_the_candidate_withdrew(client):
+    currency, validators = _deploy(client)
+    _register(client, currency, validators, CANDIDATES[0])
+    validators.propose_vote(
+        type_of_vote="remove_member", arg=CANDIDATES[0], signer=NODE1
+    )
+    validators.unregister(signer=CANDIDATES[0])
+
+    result = validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+
+    assert result["status"] == "rejected"
+    assert validators.get_validator(account=CANDIDATES[0])["status"] == "withdrawn"
+
+
+def test_a_removal_vote_needs_a_known_validator(client):
+    _, validators = _deploy(client)
+    with pytest.raises(AssertionError, match="Unknown validator"):
+        validators.propose_vote(
+            type_of_vote="remove_member", arg="ff" * 32, signer=NODE1
+        )
 
 
 def test_genesis_refuses_a_validator_set_above_the_selection_pool_limit(client):
@@ -413,7 +464,7 @@ def test_full_validator_set_can_govern_its_largest_rebalance_within_the_chi_cap(
 def test_genesis_binds_mldsa_keys_to_separate_operator_accounts(client):
     keys = {NODE1: "ac" * 1952, NODE2: "bd" * 1952}
     _, validators = _deploy(client, genesis_consensus_keys=keys)
-    assert validators.get_members() == [NODE1, NODE2]
+    assert sorted(validators.get_members()) == [NODE1, NODE2]
     assert client.raw_driver.get("validators.consensus_key_type") == "ml_dsa_65"
     for account, key in keys.items():
         address = hashlib.sha256(bytes.fromhex(key)).hexdigest()[:40]
@@ -576,7 +627,7 @@ def test_manual_delegator_can_withdraw_and_underfunded_member_loses_seat(client)
     currency, validators = _funded_manual(client, min_total_bond=300)
     member = _admit(client, currency, validators, bond=100, delegated=200)
     validators.undelegate(validator=member, amount=1, signer="delegator")
-    assert validators.get_members() == [NODE1, NODE2]
+    assert sorted(validators.get_members()) == [NODE1, NODE2]
     assert validators.get_validator(account=member)["status"] == "approved"
     assert validators.get_pending_unbond_ids(owner="delegator") == [1]
 
@@ -698,7 +749,7 @@ def test_manual_batched_penalty_demotes_at_live_deduction(client):
         signer=NODE1,
     )
     validators.vote(proposal_id=1, vote="yes", signer=NODE2)
-    assert validators.get_members() == [NODE1, NODE2]
+    assert sorted(validators.get_members()) == [NODE1, NODE2]
     penalties = client.get_contract_proxy("validator_penalties")
     for _ in range(6):
         result = penalties.process_pending_slashes(

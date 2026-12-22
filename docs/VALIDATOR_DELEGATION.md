@@ -272,6 +272,11 @@ jailed member, or the last active validator) is finalized as `rejected` without
 side effects. Evidence still slashes the last active validator but does not
 jail it.
 
+Active members and waiting candidates share 64 slots. `remove_member` works on
+both, so validators can vote out accounts that fill the pool with refundable
+registrations. An evicted candidate gets its fee back, its bond unbonds as
+usual, and it may register again.
+
 ### Slashing
 
 Slashing is a financial penalty on bonded stake. In the current contract it is
