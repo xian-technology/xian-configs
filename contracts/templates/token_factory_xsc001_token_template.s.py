@@ -22,14 +22,12 @@ ApproveEvent = LogEvent(
 
 
 def require_account(account: str):
-    assert isinstance(account, str) and account != "", "Account must be non-empty."
+    assert isinstance(account, str) and account, "Account must be non-empty."
     key = account.strip()
-    if len(key) != 64 or account == key.lower():
-        return
-    for character in key:
-        if character not in "0123456789abcdefABCDEF":
-            return
-    assert False, "Hex account must be a canonical lowercase 64-hex key."
+    # Only hex-shaped keys need canonical spelling. Other names stay unchanged.
+    assert (
+        account == key.lower() or len(key) != 64 or key.strip("0123456789abcdefABCDEF")
+    ), "Hex account must be a canonical lowercase 64-hex key."
 
 
 @construct
@@ -43,23 +41,21 @@ def seed(
     initial_holder: str,
     operator_address: str,
 ):
-    assert isinstance(token_name, str) and token_name != "", (
-        "token_name must be non-empty."
-    )
-    assert isinstance(token_symbol, str) and token_symbol != "", (
-        "token_symbol must be non-empty."
-    )
-    assert isinstance(token_logo_url, str), "token_logo_url must be a string."
-    assert isinstance(token_logo_svg, str), "token_logo_svg must be a string."
-    assert isinstance(token_website, str), "token_website must be a string."
-    assert isinstance(initial_supply, (int, decimal)), (
-        "initial_supply must be numeric."
-    )
-    assert initial_supply >= 0, "initial_supply must be non-negative."
-    # Any one balance can hold the entire supply, and transfers use decimals.
-    assert initial_supply < 10**61, "initial_supply exceeds the decimal range."
+    for text in (token_name, token_symbol, token_logo_url, token_logo_svg, token_website):
+        assert isinstance(text, str), "Metadata must be strings."
+    # Any balance can hold the entire supply. Use the literal 10**61 bound
+    # so the VM does not compute the power on each deployment.
+    assert (
+        token_name
+        and token_symbol
+        and isinstance(initial_supply, (int, decimal))
+        and 0 <= initial_supply < 10_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000_000
+    ), "Expected token_name, token_symbol and supply in decimal range."
     require_account(initial_holder)
-    require_account(operator_address)
+    # Bootstrap the same checked handoff used after deployment. No external
+    # calls occur between these writes. A rejected handoff aborts deployment.
+    operator.set(ctx.caller)
+    change_operator(operator_address)
     balances[initial_holder] = initial_supply
     metadata["token_name"] = token_name
     metadata["token_symbol"] = token_symbol
@@ -67,7 +63,6 @@ def seed(
     metadata["token_logo_svg"] = token_logo_svg
     metadata["token_website"] = token_website
     metadata["total_supply"] = initial_supply
-    operator.set(operator_address)
 
 
 @export
@@ -87,7 +82,20 @@ def change_metadata(key: str, value: Any):
 @export
 def change_operator(new_operator: str):
     assert ctx.caller == operator.get(), "Only operator can change operator!"
-    require_account(new_operator)
+    # Match the VM contract-name alphabet or a 64-hex key. Stripping the
+    # allowed characters leaves an empty string only if every character matches.
+    assert (
+        isinstance(new_operator, str)
+        and new_operator
+        and len(new_operator) <= 64
+        and (
+            (
+                new_operator[0] in "abcdefghijklmnopqrstuvwxyz"
+                and not new_operator.strip("abcdefghijklmnopqrstuvwxyz0123456789_")
+            )
+            or (len(new_operator) == 64 and not new_operator.strip("0123456789abcdef"))
+        )
+    ), "Invalid operator. Use a canonical lowercase key or contract name."
     operator.set(new_operator)
 
 

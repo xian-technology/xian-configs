@@ -19,44 +19,43 @@ XSC001_TOKEN_SOURCE = (
     "rator = Variable()\nTransferEvent = LogEvent('Transfer', {'from': indexed(str), 'to': ind"
     "exed(str), 'amount': (int, decimal)})\nApproveEvent = LogEvent('Approve', {'from': indexe"
     "d(str), 'to': indexed(str), 'amount': (int, decimal)})\n\ndef require_account(account: str"
-    "):\n    assert isinstance(account, str) and account != '', 'Account must be non-empty.'\n "
-    '   key = account.strip()\n    if len(key) != 64 or account == key.lower():\n        return'
-    "\n    for character in key:\n        if character not in '0123456789abcdefABCDEF':\n       "
-    "     return\n    assert False, 'Hex account must be a canonical lowercase 64-hex key.'\n\n@"
-    'construct\ndef seed(token_name: str, token_symbol: str, token_logo_url: str, token_logo_s'
-    'vg: str, token_website: str, initial_supply: Any, initial_holder: str, operator_address:'
-    " str):\n    assert isinstance(token_name, str) and token_name != '', 'token_name must be "
-    "non-empty.'\n    assert isinstance(token_symbol, str) and token_symbol != '', 'token_symb"
-    "ol must be non-empty.'\n    assert isinstance(token_logo_url, str), 'token_logo_url must "
-    "be a string.'\n    assert isinstance(token_logo_svg, str), 'token_logo_svg must be a stri"
-    "ng.'\n    assert isinstance(token_website, str), 'token_website must be a string.'\n    as"
-    "sert isinstance(initial_supply, (int, decimal)), 'initial_supply must be numeric.'\n    a"
-    "ssert initial_supply >= 0, 'initial_supply must be non-negative.'\n    assert initial_sup"
-    "ply < 10 ** 61, 'initial_supply exceeds the decimal range.'\n    require_account(initial_"
-    'holder)\n    require_account(operator_address)\n    balances[initial_holder] = initial_sup'
-    "ply\n    metadata['token_name'] = token_name\n    metadata['token_symbol'] = token_symbol\n"
-    "    metadata['token_logo_url'] = token_logo_url\n    metadata['token_logo_svg'] = token_l"
-    "ogo_svg\n    metadata['token_website'] = token_website\n    metadata['total_supply'] = ini"
-    'tial_supply\n    operator.set(operator_address)\n\n@export\ndef change_metadata(key: str, va'
-    "lue: Any):\n    assert ctx.caller == operator.get(), 'Only operator can set metadata!'\n  "
-    "  assert key in ('token_name', 'token_symbol', 'token_logo_url', 'token_logo_svg', 'toke"
-    "n_website'), 'Only display metadata can be changed.'\n    metadata[key] = value\n\n@export\n"
-    "def change_operator(new_operator: str):\n    assert ctx.caller == operator.get(), 'Only o"
-    "perator can change operator!'\n    require_account(new_operator)\n    operator.set(new_ope"
-    'rator)\n\n@export\ndef balance_of(address: str):\n    return balances[address]\n\n@export\ndef '
-    "transfer(amount: decimal, to: str):\n    require_account(to)\n    assert amount > 0, 'Cann"
-    "ot send negative balances!'\n    assert balances[ctx.caller] >= amount, 'Not enough coins"
-    " to send!'\n    balances[ctx.caller] -= amount\n    balances[to] += amount\n    TransferEve"
-    "nt({'from': ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef approve(amount: decima"
-    "l, to: str):\n    require_account(to)\n    assert amount >= 0, 'Cannot approve negative ba"
-    "lances!'\n    approvals[ctx.caller, to] = amount\n    ApproveEvent({'from': ctx.caller, 't"
-    "o': to, 'amount': amount})\n\n@export\ndef transfer_from(amount: decimal, to: str, main_acc"
-    "ount: str):\n    require_account(to)\n    assert amount > 0, 'Cannot send negative balance"
-    "s!'\n    assert approvals[main_account, ctx.caller] >= amount, 'Not enough coins approved"
-    " to send!'\n    assert balances[main_account] >= amount, 'Not enough coins to send!'\n    "
-    'approvals[main_account, ctx.caller] -= amount\n    balances[main_account] -= amount\n    b'
-    "alances[to] += amount\n    TransferEvent({'from': main_account, 'to': to, 'amount': amoun"
-    't})'
+    "):\n    assert isinstance(account, str) and account, 'Account must be non-empty.'\n    key"
+    " = account.strip()\n    assert account == key.lower() or len(key) != 64 or key.strip('012"
+    "3456789abcdefABCDEF'), 'Hex account must be a canonical lowercase 64-hex key.'\n\n@constru"
+    'ct\ndef seed(token_name: str, token_symbol: str, token_logo_url: str, token_logo_svg: str'
+    ', token_website: str, initial_supply: Any, initial_holder: str, operator_address: str):\n'
+    '    for text in (token_name, token_symbol, token_logo_url, token_logo_svg, token_website'
+    "):\n        assert isinstance(text, str), 'Metadata must be strings.'\n    assert token_na"
+    'me and token_symbol and isinstance(initial_supply, (int, decimal)) and (0 <= initial_sup'
+    "ply < 10000000000000000000000000000000000000000000000000000000000000), 'Expected token_n"
+    "ame, token_symbol and supply in decimal range.'\n    require_account(initial_holder)\n    "
+    'operator.set(ctx.caller)\n    change_operator(operator_address)\n    balances[initial_hold'
+    "er] = initial_supply\n    metadata['token_name'] = token_name\n    metadata['token_symbol'"
+    "] = token_symbol\n    metadata['token_logo_url'] = token_logo_url\n    metadata['token_log"
+    "o_svg'] = token_logo_svg\n    metadata['token_website'] = token_website\n    metadata['tot"
+    "al_supply'] = initial_supply\n\n@export\ndef change_metadata(key: str, value: Any):\n    ass"
+    "ert ctx.caller == operator.get(), 'Only operator can set metadata!'\n    assert key in ('"
+    "token_name', 'token_symbol', 'token_logo_url', 'token_logo_svg', 'token_website'), 'Only"
+    " display metadata can be changed.'\n    metadata[key] = value\n\n@export\ndef change_operato"
+    "r(new_operator: str):\n    assert ctx.caller == operator.get(), 'Only operator can change"
+    " operator!'\n    assert isinstance(new_operator, str) and new_operator and (len(new_opera"
+    "tor) <= 64) and (new_operator[0] in 'abcdefghijklmnopqrstuvwxyz' and (not new_operator.s"
+    "trip('abcdefghijklmnopqrstuvwxyz0123456789_')) or (len(new_operator) == 64 and (not new_"
+    "operator.strip('0123456789abcdef')))), 'Invalid operator. Use a canonical lowercase key "
+    "or contract name.'\n    operator.set(new_operator)\n\n@export\ndef balance_of(address: str):"
+    '\n    return balances[address]\n\n@export\ndef transfer(amount: decimal, to: str):\n    requi'
+    "re_account(to)\n    assert amount > 0, 'Cannot send negative balances!'\n    assert balanc"
+    "es[ctx.caller] >= amount, 'Not enough coins to send!'\n    balances[ctx.caller] -= amount"
+    "\n    balances[to] += amount\n    TransferEvent({'from': ctx.caller, 'to': to, 'amount': a"
+    'mount})\n\n@export\ndef approve(amount: decimal, to: str):\n    require_account(to)\n    asse'
+    "rt amount >= 0, 'Cannot approve negative balances!'\n    approvals[ctx.caller, to] = amou"
+    "nt\n    ApproveEvent({'from': ctx.caller, 'to': to, 'amount': amount})\n\n@export\ndef trans"
+    'fer_from(amount: decimal, to: str, main_account: str):\n    require_account(to)\n    asser'
+    "t amount > 0, 'Cannot send negative balances!'\n    assert approvals[main_account, ctx.ca"
+    "ller] >= amount, 'Not enough coins approved to send!'\n    assert balances[main_account] "
+    ">= amount, 'Not enough coins to send!'\n    approvals[main_account, ctx.caller] -= amount"
+    "\n    balances[main_account] -= amount\n    balances[to] += amount\n    TransferEvent({'fro"
+    "m': main_account, 'to': to, 'amount': amount})"
 )
 XSC002_PERMIT_SOURCE = (
     "\n\ndef validate_account(account: str):\n    require_account(account)\n    assert ':' not in"
@@ -79,18 +78,6 @@ XSC002_PERMIT_SOURCE = (
 )
 # GENERATED TOKEN FACTORY ARTIFACTS END
 
-def resolve_controller(address: Any):
-    if address is None or address == "":
-        return ctx.caller
-    return address
-
-
-def build_token_source(enable_permits: bool):
-    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
-    if enable_permits:
-        return XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
-    return XSC001_TOKEN_SOURCE
-
 
 @export
 def create_token(
@@ -107,29 +94,31 @@ def create_token(
 ):
     assert isinstance(token_contract, str) and token_contract != "", "token_contract must be non-empty."
 
-    if token_logo_url is None:
-        token_logo_url = ""
-    if token_logo_svg is None:
-        token_logo_svg = ""
-    if token_website is None:
-        token_website = ""
+    if initial_holder in (None, ""):
+        initial_holder = ctx.caller
+    if operator_address in (None, ""):
+        operator_address = ctx.caller
 
-    resolved_initial_holder = resolve_controller(initial_holder)
-    resolved_operator = resolve_controller(operator_address)
+    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
+    source = (
+        XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
+        if enable_permits
+        else XSC001_TOKEN_SOURCE
+    )
 
     submission.submit_contract(
         name=token_contract,
-        code=build_token_source(enable_permits),
+        code=source,
         owner=None,
         constructor_args={
             "token_name": token_name,
             "token_symbol": token_symbol,
-            "token_logo_url": token_logo_url,
-            "token_logo_svg": token_logo_svg,
-            "token_website": token_website,
+            "token_logo_url": "" if token_logo_url is None else token_logo_url,
+            "token_logo_svg": "" if token_logo_svg is None else token_logo_svg,
+            "token_website": "" if token_website is None else token_website,
             "initial_supply": initial_supply,
-            "initial_holder": resolved_initial_holder,
-            "operator_address": resolved_operator,
+            "initial_holder": initial_holder,
+            "operator_address": operator_address,
         },
     )
     # The submission makes this factory the token's developer, and the
@@ -137,20 +126,13 @@ def create_token(
     # as a direct deployment would.
     submission.change_developer(contract=token_contract, new_developer=ctx.caller)
 
-    TokenCreatedEvent(
-        {
-            "contract": token_contract,
-            "creator": ctx.signer,
-            "initial_holder": resolved_initial_holder,
-            "operator": resolved_operator,
-            "token_symbol": token_symbol,
-            "initial_supply": initial_supply,
-        }
-    )
-
-    return {
+    result = {
         "contract": token_contract,
         "creator": ctx.signer,
-        "initial_holder": resolved_initial_holder,
-        "operator": resolved_operator,
+        "initial_holder": initial_holder,
+        "operator": operator_address,
     }
+    TokenCreatedEvent(
+        {**result, "token_symbol": token_symbol, "initial_supply": initial_supply}
+    )
+    return result

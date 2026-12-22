@@ -14,18 +14,6 @@ TokenCreatedEvent = LogEvent(
 
 {{ GENERATED_TOKEN_ARTIFACTS }}
 
-def resolve_controller(address: Any):
-    if address is None or address == "":
-        return ctx.caller
-    return address
-
-
-def build_token_source(enable_permits: bool):
-    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
-    if enable_permits:
-        return XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
-    return XSC001_TOKEN_SOURCE
-
 
 @export
 def create_token(
@@ -42,29 +30,31 @@ def create_token(
 ):
     assert isinstance(token_contract, str) and token_contract != "", "token_contract must be non-empty."
 
-    if token_logo_url is None:
-        token_logo_url = ""
-    if token_logo_svg is None:
-        token_logo_svg = ""
-    if token_website is None:
-        token_website = ""
+    if initial_holder in (None, ""):
+        initial_holder = ctx.caller
+    if operator_address in (None, ""):
+        operator_address = ctx.caller
 
-    resolved_initial_holder = resolve_controller(initial_holder)
-    resolved_operator = resolve_controller(operator_address)
+    assert isinstance(enable_permits, bool), "enable_permits must be a boolean."
+    source = (
+        XSC001_TOKEN_SOURCE + XSC002_PERMIT_SOURCE
+        if enable_permits
+        else XSC001_TOKEN_SOURCE
+    )
 
     submission.submit_contract(
         name=token_contract,
-        code=build_token_source(enable_permits),
+        code=source,
         owner=None,
         constructor_args={
             "token_name": token_name,
             "token_symbol": token_symbol,
-            "token_logo_url": token_logo_url,
-            "token_logo_svg": token_logo_svg,
-            "token_website": token_website,
+            "token_logo_url": "" if token_logo_url is None else token_logo_url,
+            "token_logo_svg": "" if token_logo_svg is None else token_logo_svg,
+            "token_website": "" if token_website is None else token_website,
             "initial_supply": initial_supply,
-            "initial_holder": resolved_initial_holder,
-            "operator_address": resolved_operator,
+            "initial_holder": initial_holder,
+            "operator_address": operator_address,
         },
     )
     # The submission makes this factory the token's developer, and the
@@ -72,20 +62,13 @@ def create_token(
     # as a direct deployment would.
     submission.change_developer(contract=token_contract, new_developer=ctx.caller)
 
-    TokenCreatedEvent(
-        {
-            "contract": token_contract,
-            "creator": ctx.signer,
-            "initial_holder": resolved_initial_holder,
-            "operator": resolved_operator,
-            "token_symbol": token_symbol,
-            "initial_supply": initial_supply,
-        }
-    )
-
-    return {
+    result = {
         "contract": token_contract,
         "creator": ctx.signer,
-        "initial_holder": resolved_initial_holder,
-        "operator": resolved_operator,
+        "initial_holder": initial_holder,
+        "operator": operator_address,
     }
+    TokenCreatedEvent(
+        {**result, "token_symbol": token_symbol, "initial_supply": initial_supply}
+    )
+    return result

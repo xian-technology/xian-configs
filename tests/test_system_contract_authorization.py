@@ -1066,13 +1066,20 @@ def test_token_factory_defaults_controllers_to_the_calling_contract(client):
     client.submit(
         "@export\n"
         "def launch():\n"
-        "    importlib.import_module('token_factory').create_token(\n"
+        "    return importlib.import_module('token_factory').create_token(\n"
         "        token_contract='con_launched', token_name='L', token_symbol='L',\n"
         "        initial_supply=100)\n",
         name="con_launchpad",
     )
 
-    client.get_contract_proxy("con_launchpad").launch(signer="relayer")
+    result = client.get_contract_proxy("con_launchpad").launch(signer="relayer")
+    assert result == {
+        "contract": "con_launched",
+        "creator": "relayer",
+        "initial_holder": "con_launchpad",
+        "operator": "con_launchpad",
+    }
+    assert client.raw_driver.get("con_launched.__developer__") == "con_launchpad"
 
     token = client.get_contract_proxy("con_launched")
     assert token.balance_of(address="con_launchpad") == 100

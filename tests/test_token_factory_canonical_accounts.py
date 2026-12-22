@@ -54,8 +54,9 @@ def test_factory_token_operator_rotation_and_interface(factory, enable_permits):
     assert "operator_of" not in dir(token)
     assert ("permit" in dir(token)) == enable_permits
     assert client.get_var("con_token", "operator") == "bob"
-    with pytest.raises(AssertionError, match="Only operator"):
-        token.change_operator(new_operator="alice", signer="alice")
+    for caller in ("alice", "token_factory"):
+        with pytest.raises(AssertionError, match="Only operator"):
+            token.change_operator(new_operator="alice", signer=caller)
     token.change_operator(new_operator="carol", signer="bob")
     assert client.get_var("con_token", "operator") == "carol"
     with pytest.raises(AssertionError, match="Only operator"):
@@ -329,16 +330,82 @@ def submit_authored_token(client, **overrides):
 @pytest.mark.parametrize("value", ["", None])
 def test_authored_child_rejects_invalid_names_and_accounts(factory, field, value):
     client, _ = factory
-    message = field if field.startswith("token_") else "Account must be non-empty"
+    if field in ("token_name", "token_symbol"):
+        message = field if value == "" else "Metadata must be strings"
+    elif field == "operator_address":
+        message = "Invalid operator"
+    else:
+        message = "Account must be non-empty"
     with pytest.raises(AssertionError, match=message):
         submit_authored_token(client, **{field: value})
     assert client.raw_driver.get("con_authored_token.__source__") is None
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "   ",
+        "\t\n",
+        "a:b",
+        "a.b",
+        "a b",
+        " con_dao",
+        "con_dao ",
+        "con-dao",
+        "con_DAO",
+        "con_é",
+        "_dao",
+        "9dao",
+        "a" * 65,
+        "0" * 63,
+        "0" * 63 + "g",
+        "a" * 31 + ":" + "b" * 32,
+    ],
+)
+def test_invalid_operator_rejected_on_creation_and_rotation(factory, address):
+    client, _ = factory
+    with pytest.raises(AssertionError, match="operator"):
+        create_token(factory, operator_address=address)
+    assert client.raw_driver.get("con_token.__source__") is None
+    assert client.get_var("con_token", "operator") is None
+
+    token = create_token(factory)
+    with pytest.raises(AssertionError, match="operator"):
+        token.change_operator(new_operator=address, signer="alice")
+    assert client.get_var("con_token", "operator") == "alice"
+    token.change_metadata(key="token_symbol", value="NEW", signer="alice")
+    assert client.get_var("con_token", "metadata", ["token_symbol"]) == "NEW"
+
+
+@pytest.mark.parametrize(
+    "address", ["0" * 64, "9" + "f" * 63, "a", "con_1", "z" + "_" * 63]
+)
+def test_valid_operator_forms_with_permits(factory, address):
+    client, _ = factory
+    token = create_token(factory, operator_address=address, enable_permits=True)
+    assert client.get_var("con_token", "operator") == address
+    token.change_operator(new_operator="con_next", signer=address)
+    token.change_operator(new_operator=address, signer="con_next")
+    assert client.get_var("con_token", "operator") == address
+
+
+def test_permit_child_and_standalone_template_enforce_operator_rules(factory):
+    client, _ = factory
+    with pytest.raises(AssertionError, match="operator"):
+        submit_authored_token(client, operator_address="a.b")
+    assert client.get_var("con_authored_token", "operator") is None
+    with pytest.raises(AssertionError, match="operator"):
+        create_token(factory, operator_address="a:b", enable_permits=True)
+    token = create_token(factory, enable_permits=True)
+    with pytest.raises(AssertionError, match="operator"):
+        token.change_operator(new_operator="  ", signer="alice")
+    assert client.get_var("con_token", "operator") == "alice"
+
+
 @pytest.mark.parametrize("new_operator", ["", None, 12])
 def test_token_keeps_operator_when_replacement_is_invalid(factory, new_operator):
     token = create_token(factory)
-    with pytest.raises(AssertionError, match="Account must be non-empty"):
+    with pytest.raises(AssertionError, match="Invalid operator"):
         token.change_operator(new_operator=new_operator, signer="alice")
     assert factory[0].get_var("con_token", "operator") == "alice"
 

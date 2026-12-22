@@ -18,9 +18,14 @@ allowances or verifies signatures for a deployed token.
 
 Read the current operator from the `<token>.operator` state key.
 Only that account can transfer this role with `change_operator(new_operator)`.
-The factory resolves missing operator and holder addresses to the caller
-and normalizes omitted display fields. The child constructor validates the
-resulting values so the same checks apply to direct deployments.
+The factory uses the immediate caller for an omitted, null or empty operator
+or initial holder. An explicit null logo or website becomes an empty string.
+The child validates constructor inputs so the same rules apply to direct
+deployments. Both the constructor and `change_operator` accept a lowercase
+64-hex key or a VM contract name. Names start with a lowercase ASCII letter
+and contain at most 64 lowercase ASCII letters, digits or underscores.
+The token checks spelling only. It does not check whether the operator
+exists or can call the token.
 `change_metadata` accepts the same keys as `currency.change_metadata`: name,
 symbol, logo URL, logo SVG and website. It refuses `operator`,
 `total_supply` and any other key, so `metadata` never names a different
