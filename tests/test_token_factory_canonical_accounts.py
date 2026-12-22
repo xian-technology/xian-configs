@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from contracting.local import ContractingClient
+from xian_py.validator import validate_contract
 from xian_runtime_types.decimal import ContractingDecimal, MAX_DECIMAL
 
 SOURCE_ROOT = (
@@ -23,7 +24,9 @@ def factory(tmp_path):
         client.submit(
             (CONTRACTS / f"{name}.s.py").read_text(),
             name=name,
-            constructor_args={"initial_balances": {"alice": 1000}} if name == "currency" else {},
+            constructor_args={"initial_balances": {"alice": 1000}}
+            if name == "currency"
+            else {},
         )
     yield client, client.get_contract_proxy("token_factory")
     client.flush()
@@ -40,6 +43,84 @@ def create_token(factory, initial_supply=10, **kwargs):
         **kwargs,
     )
     return client.get_contract_proxy("con_token")
+
+
+@pytest.mark.parametrize("enable_permits", [False, True])
+def test_factory_token_operator_rotation_and_interface(factory, enable_permits):
+    client, _ = factory
+    token = create_token(factory, enable_permits=enable_permits, operator_address="bob")
+    valid, errors = validate_contract(client.raw_driver.get("con_token.__source__"))
+    assert valid, errors
+    assert "operator_of" not in dir(token)
+    assert ("permit" in dir(token)) == enable_permits
+    assert client.get_var("con_token", "operator") == "bob"
+    with pytest.raises(AssertionError, match="Only operator"):
+        token.change_operator(new_operator="alice", signer="alice")
+    token.change_operator(new_operator="carol", signer="bob")
+    assert client.get_var("con_token", "operator") == "carol"
+    with pytest.raises(AssertionError, match="Only operator"):
+        token.change_metadata(key="token_name", value="Old", signer="bob")
+    token.change_metadata(key="token_name", value="New", signer="carol")
+    assert client.get_var("con_token", "metadata", ["token_name"]) == "New"
+    assert token.balance_of(address="alice") == 10
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("token_name", ""),
+        ("token_symbol", ""),
+        ("initial_supply", -1),
+        ("initial_supply", "10"),
+        ("token_logo_url", 12),
+        ("token_logo_svg", 12),
+        ("token_website", 12),
+        ("initial_holder", 12),
+        ("operator_address", 12),
+    ],
+)
+def test_factory_rejects_invalid_constructor_values_atomically(factory, field, value):
+    client, proxy = factory
+    args = dict(
+        token_contract="con_token",
+        token_name="Token",
+        token_symbol="T",
+        initial_supply=10,
+    )
+    args[field] = value
+    with pytest.raises(AssertionError):
+        proxy.create_token(**args, signer="alice")
+    assert client.raw_driver.get("con_token.__source__") is None
+    assert client.get_var("con_token", "operator") is None
+    assert create_token(factory).balance_of(address="alice") == 10
+
+
+def test_factory_requires_a_contract_name(factory):
+    with pytest.raises(AssertionError, match="token_contract must be non-empty"):
+        factory[1].create_token(
+            token_contract="",
+            token_name="Token",
+            token_symbol="T",
+            initial_supply=10,
+            signer="alice",
+        )
+
+
+def test_factory_normalizes_optional_fields(factory):
+    client, _ = factory
+    token = create_token(
+        factory,
+        initial_holder="",
+        operator_address="",
+        token_logo_url=None,
+        token_logo_svg=None,
+        token_website=None,
+    )
+    assert token.balance_of(address="alice") == 10
+    assert client.get_var("con_token", "operator") == "alice"
+    assert "permit" not in dir(token)
+    for field in ("token_logo_url", "token_logo_svg", "token_website"):
+        assert client.get_var("con_token", "metadata", [field]) == ""
 
 
 def test_factory_rejects_supply_above_the_transfer_range(factory):
@@ -83,26 +164,36 @@ DISPLAY_METADATA = (
 )
 
 
-@pytest.mark.parametrize("key", ["operator", "total_supply", "token_description", "owner"])
+@pytest.mark.parametrize(
+    "key", ["operator", "total_supply", "token_description", "owner"]
+)
 def test_factory_token_refuses_the_metadata_keys_currency_refuses(factory, key):
-    """metadata["operator"] must never disagree with operator_of(); currency's rule."""
+    """Metadata cannot override the operator stored in the separate variable."""
     client, _ = factory
-    token = create_token(factory)
+    create_token(factory)
 
     for contract, caller in (("currency", "governance"), ("con_token", "alice")):
         proxy = client.get_contract_proxy(contract)
-        with pytest.raises(AssertionError, match="Only display metadata can be changed"):
+        with pytest.raises(
+            AssertionError, match="Only display metadata can be changed"
+        ):
             proxy.change_metadata(key=key, value="b" * 64, signer=caller)
-    assert client.get_var("con_token", "metadata", [key]) == (10 if key == "total_supply" else None)
-    assert token.operator_of() == "alice"
+    assert client.get_var("con_token", "metadata", [key]) == (
+        10 if key == "total_supply" else None
+    )
+    assert client.get_var("con_token", "operator") == "alice"
 
 
 @pytest.mark.parametrize("key", DISPLAY_METADATA)
-def test_factory_token_operator_changes_the_display_metadata_currency_allows(factory, key):
+def test_factory_token_operator_changes_the_display_metadata_currency_allows(
+    factory, key
+):
     client, _ = factory
     token = create_token(factory)
 
-    client.get_contract_proxy("currency").change_metadata(key=key, value="x", signer="governance")
+    client.get_contract_proxy("currency").change_metadata(
+        key=key, value="x", signer="governance"
+    )
     token.change_metadata(key=key, value="x", signer="alice")
 
     assert client.get_var("currency", "metadata", [key]) == "x"
@@ -150,7 +241,7 @@ def test_approval_can_be_cleared_and_delegated_transfer_can_spend_full_balance(f
     token = create_token(factory)
     token.approve(amount=10, to="spender", signer="alice")
     token.approve(amount=0, to="spender", signer="alice")
-    with pytest.raises(AssertionError, match="Not enough coins approved"):
+    with pytest.raises(AssertionError, match="Not enough coins approved to send!$"):
         token.transfer_from(amount=1, to="bob", main_account="alice", signer="spender")
 
     token.approve(amount=10, to="spender", signer="alice")
@@ -186,7 +277,7 @@ def test_factory_token_refuses_unspendable_hex_recipients_and_authority(
             getattr(token, operation)(amount=1, to="B" * 64, signer="alice")
     assert token.balance_of(address="alice") == 10
     assert token.balance_of(address="B" * 64) == 0
-    assert token.operator_of() == "alice"
+    assert factory[0].get_var("con_token", "operator") == "alice"
 
 
 @pytest.mark.parametrize("recipient", [" " + "b" * 64, "B" * 64 + "\t"])
@@ -238,17 +329,18 @@ def submit_authored_token(client, **overrides):
 @pytest.mark.parametrize("value", ["", None])
 def test_authored_child_rejects_invalid_names_and_accounts(factory, field, value):
     client, _ = factory
-    with pytest.raises(AssertionError, match=field):
+    message = field if field.startswith("token_") else "Account must be non-empty"
+    with pytest.raises(AssertionError, match=message):
         submit_authored_token(client, **{field: value})
     assert client.raw_driver.get("con_authored_token.__source__") is None
 
 
-@pytest.mark.parametrize("new_operator", ["", None])
+@pytest.mark.parametrize("new_operator", ["", None, 12])
 def test_token_keeps_operator_when_replacement_is_invalid(factory, new_operator):
     token = create_token(factory)
-    with pytest.raises(AssertionError, match="new_operator must be non-empty"):
+    with pytest.raises(AssertionError, match="Account must be non-empty"):
         token.change_operator(new_operator=new_operator, signer="alice")
-    assert token.operator_of() == "alice"
+    assert factory[0].get_var("con_token", "operator") == "alice"
 
 
 def test_authored_child_template_enforces_the_same_recipient_policy(factory):

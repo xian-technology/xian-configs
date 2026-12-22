@@ -22,7 +22,7 @@ ApproveEvent = LogEvent(
 
 
 def require_account(account: str):
-    assert account != "", "Account must be non-empty."
+    assert isinstance(account, str) and account != "", "Account must be non-empty."
     key = account.strip()
     if len(key) != 64 or account == key.lower():
         return
@@ -58,12 +58,6 @@ def seed(
     assert initial_supply >= 0, "initial_supply must be non-negative."
     # Any one balance can hold the entire supply, and transfers use decimals.
     assert initial_supply < 10**61, "initial_supply exceeds the decimal range."
-    assert isinstance(initial_holder, str) and initial_holder != "", (
-        "initial_holder must be non-empty."
-    )
-    assert isinstance(operator_address, str) and operator_address != "", (
-        "operator_address must be non-empty."
-    )
     require_account(initial_holder)
     require_account(operator_address)
     balances[initial_holder] = initial_supply
@@ -93,16 +87,8 @@ def change_metadata(key: str, value: Any):
 @export
 def change_operator(new_operator: str):
     assert ctx.caller == operator.get(), "Only operator can change operator!"
-    assert isinstance(new_operator, str) and new_operator != "", (
-        "new_operator must be non-empty."
-    )
     require_account(new_operator)
     operator.set(new_operator)
-
-
-@export
-def operator_of():
-    return operator.get()
 
 
 @export
@@ -133,8 +119,7 @@ def transfer_from(amount: decimal, to: str, main_account: str):
     require_account(to)
     assert amount > 0, "Cannot send negative balances!"
     assert approvals[main_account, ctx.caller] >= amount, (
-        f"Not enough coins approved to send! "
-        f"You have {approvals[main_account, ctx.caller]} and are trying to spend {amount}"
+        "Not enough coins approved to send!"
     )
     assert balances[main_account] >= amount, "Not enough coins to send!"
     approvals[main_account, ctx.caller] -= amount

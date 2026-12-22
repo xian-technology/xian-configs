@@ -14,12 +14,9 @@ TokenCreatedEvent = LogEvent(
 
 {{ GENERATED_TOKEN_ARTIFACTS }}
 
-def resolve_controller(address: Any, field_name: str):
+def resolve_controller(address: Any):
     if address is None or address == "":
         return ctx.caller
-
-    assert isinstance(address, str), field_name + " must be a string."
-    assert address != "", field_name + " must be non-empty."
     return address
 
 
@@ -44,10 +41,6 @@ def create_token(
     enable_permits: bool = False,
 ):
     assert isinstance(token_contract, str) and token_contract != "", "token_contract must be non-empty."
-    assert isinstance(token_name, str) and token_name != "", "token_name must be non-empty."
-    assert isinstance(token_symbol, str) and token_symbol != "", "token_symbol must be non-empty."
-    assert isinstance(initial_supply, (int, decimal)), "initial_supply must be numeric."
-    assert initial_supply >= 0, "initial_supply must be non-negative."
 
     if token_logo_url is None:
         token_logo_url = ""
@@ -56,16 +49,8 @@ def create_token(
     if token_website is None:
         token_website = ""
 
-    assert isinstance(token_logo_url, str), "token_logo_url must be a string."
-    assert isinstance(token_logo_svg, str), "token_logo_svg must be a string."
-    assert isinstance(token_website, str), "token_website must be a string."
-
-    resolved_initial_holder = resolve_controller(
-        initial_holder, "initial_holder"
-    )
-    resolved_operator = resolve_controller(
-        operator_address, "operator_address"
-    )
+    resolved_initial_holder = resolve_controller(initial_holder)
+    resolved_operator = resolve_controller(operator_address)
 
     submission.submit_contract(
         name=token_contract,

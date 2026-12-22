@@ -1077,7 +1077,7 @@ def test_token_factory_defaults_controllers_to_the_calling_contract(client):
     token = client.get_contract_proxy("con_launched")
     assert token.balance_of(address="con_launchpad") == 100
     assert token.balance_of(address="relayer") == 0
-    assert token.operator_of() == "con_launchpad"
+    assert client.get_var("con_launched", "operator") == "con_launchpad"
     assert token_factory is not None
 
 

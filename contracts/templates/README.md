@@ -16,7 +16,11 @@ validation to the child token. Changes to any of those inputs require
 regeneration. Each child runs the code locally, so the factory never holds
 allowances or verifies signatures for a deployed token.
 
-The token operator is the `operator` variable; read it with `operator_of()`.
+Read the current operator from the `<token>.operator` state key.
+Only that account can transfer this role with `change_operator(new_operator)`.
+The factory resolves missing operator and holder addresses to the caller
+and normalizes omitted display fields. The child constructor validates the
+resulting values so the same checks apply to direct deployments.
 `change_metadata` accepts the same keys as `currency.change_metadata`: name,
 symbol, logo URL, logo SVG and website. It refuses `operator`,
 `total_supply` and any other key, so `metadata` never names a different
