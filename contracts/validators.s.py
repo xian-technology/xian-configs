@@ -6,7 +6,7 @@ import rewards
 active_validators = Variable()
 candidates = Variable()
 votes = Hash(default_value=False)
-vote_records = Hash(default_value=None)
+vote_records = Hash()
 vote_weights = Hash(default_value=0)
 total_votes = Variable()
 types = Variable()
@@ -16,7 +16,7 @@ pending_registrations = Hash(default_value=False)
 pending_leave = Hash(default_value=False)
 holdings = Hash(default_value=0)
 
-config = Hash(default_value=None)
+config = Hash()
 commission_bps = Hash(default_value=0)
 self_bond = Hash(default_value=0)
 # Each validator's delegation pool: total_delegated[V] tokens owned by
@@ -25,7 +25,7 @@ total_delegated = Hash(default_value=0)
 total_shares = Hash(default_value=0)
 delegation_shares = Hash(default_value=0)
 delegator_counts = Hash(default_value=0)
-delegator_reward_keys = Hash(default_value=None)
+delegator_reward_keys = Hash()
 # Lazy delegator rewards: the fee path adds each paid transaction's pool
 # credit to reward_pool[V] and its rate per share to reward_per_share[V];
 # a delegator is paid shares * reward_per_share - reward_debt on change.
@@ -36,41 +36,41 @@ reward_pool = Hash(default_value=0)
 # last commit (FinalizeBlock, through record_liveness).
 missed_blocks = Hash(default_value=0)
 pending_unbond_counter = Variable()
-pending_unbond_heads = Hash(default_value=None)
-pending_unbond_tails = Hash(default_value=None)
-pending_unbond_links = Hash(default_value=None)
-pending_unbonds = Hash(default_value=None)
+pending_unbond_heads = Hash()
+pending_unbond_tails = Hash()
+pending_unbond_links = Hash()
+pending_unbonds = Hash()
 penalty_counts = ForeignHash(
     foreign_contract="validator_penalties", foreign_name="pending_counts"
 )
 jailed = Hash(default_value=False)
-jail_reasons = Hash(default_value=None)
+jail_reasons = Hash()
 total_slashed = Hash(default_value=0)
-last_slashed_at = Hash(default_value=None)
+last_slashed_at = Hash()
 processed_evidence = Hash(default_value=False)
-last_evidence_ids = Hash(default_value=None)
-last_evidence_types = Hash(default_value=None)
-last_evidence_heights = Hash(default_value=None)
-last_evidence_at = Hash(default_value=None)
-last_jailed_at = Hash(default_value=None)
-last_unjailed_at = Hash(default_value=None)
+last_evidence_ids = Hash()
+last_evidence_types = Hash()
+last_evidence_heights = Hash()
+last_evidence_at = Hash()
+last_jailed_at = Hash()
+last_unjailed_at = Hash()
 registry_count = Variable()
-registry_accounts = Hash(default_value=None)
+registry_accounts = Hash()
 known_validators = Hash(default_value=False)
-consensus_keys = Hash(default_value=None)
+consensus_keys = Hash()
 consensus_key_type = Variable()
 consensus_public_keys = Hash()
 
 powers = Hash(default_value=0)
 requested_power = Hash(default_value=0)
-reward_keys = Hash(default_value=None)
+reward_keys = Hash()
 monikers = Hash(default_value="")
 network_endpoints = Hash(default_value="")
 metadata_uris = Hash(default_value="")
 statuses = Hash(default_value="")
-registered_at = Hash(default_value=None)
-joined_at = Hash(default_value=None)
-left_at = Hash(default_value=None)
+registered_at = Hash()
+joined_at = Hash()
+left_at = Hash()
 eligible_at_epoch = Hash(default_value=0)
 last_rebalance_epoch = Variable()
 # Newcomer power admitted in admission_epoch (rebalances and re-entries after
@@ -133,87 +133,90 @@ DECIMAL_SCALE = 1000000000000000000000000000000
 CANONICAL_KEY_LENGTH = 64
 CANONICAL_KEY_DIGITS = "0123456789abcdef"
 
+INDEXED_INT = {"type": int, "idx": True}
+INDEXED_STR = {"type": str, "idx": True}
+
 ValidatorProposalSubmittedEvent = LogEvent(
     "ValidatorProposalSubmitted",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "type_of_vote": {"type": str, "idx": True},
-        "proposer": {"type": str, "idx": True},
-        "status": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "type_of_vote": INDEXED_STR,
+        "proposer": INDEXED_STR,
+        "status": str,
     },
 )
 
 ValidatorProposalVotedEvent = LogEvent(
     "ValidatorProposalVoted",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "voter": {"type": str, "idx": True},
-        "vote": {"type": str, "idx": True},
-        "weight": {"type": int},
-        "yes_votes": {"type": int},
-        "no_votes": {"type": int},
-        "yes_weight": {"type": int},
-        "no_weight": {"type": int},
+        "proposal_id": INDEXED_INT,
+        "voter": INDEXED_STR,
+        "vote": INDEXED_STR,
+        "weight": int,
+        "yes_votes": int,
+        "no_votes": int,
+        "yes_weight": int,
+        "no_weight": int,
     },
 )
 
 ValidatorProposalApprovedEvent = LogEvent(
     "ValidatorProposalApproved",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "type_of_vote": {"type": str, "idx": True},
-        "approver": {"type": str, "idx": True},
-        "status": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "type_of_vote": INDEXED_STR,
+        "approver": INDEXED_STR,
+        "status": str,
     },
 )
 
 ValidatorProposalRejectedEvent = LogEvent(
     "ValidatorProposalRejected",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "type_of_vote": {"type": str, "idx": True},
-        "rejector": {"type": str, "idx": True},
-        "status": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "type_of_vote": INDEXED_STR,
+        "rejector": INDEXED_STR,
+        "status": str,
     },
 )
 
 DelegatedEvent = LogEvent(
     "Delegated",
     {
-        "delegator": {"type": str, "idx": True},
-        "validator": {"type": str, "idx": True},
-        "amount": {"type": (int, decimal)},
-        "shares": {"type": (int, decimal)},
+        "delegator": INDEXED_STR,
+        "validator": INDEXED_STR,
+        "amount": (int, decimal),
+        "shares": (int, decimal),
     },
 )
 
 UndelegatedEvent = LogEvent(
     "Undelegated",
     {
-        "delegator": {"type": str, "idx": True},
-        "validator": {"type": str, "idx": True},
-        "amount": {"type": (int, decimal)},
-        "shares": {"type": (int, decimal)},
+        "delegator": INDEXED_STR,
+        "validator": INDEXED_STR,
+        "amount": (int, decimal),
+        "shares": (int, decimal),
     },
 )
 
 DelegatorRewardClaimedEvent = LogEvent(
     "DelegatorRewardClaimed",
     {
-        "delegator": {"type": str, "idx": True},
-        "validator": {"type": str, "idx": True},
-        "recipient": {"type": str, "idx": True},
-        "amount": {"type": (int, decimal)},
+        "delegator": INDEXED_STR,
+        "validator": INDEXED_STR,
+        "recipient": INDEXED_STR,
+        "amount": (int, decimal),
     },
 )
 
 ValidatorProposalExpiredEvent = LogEvent(
     "ValidatorProposalExpired",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "type_of_vote": {"type": str, "idx": True},
-        "expirer": {"type": str, "idx": True},
-        "status": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "type_of_vote": INDEXED_STR,
+        "expirer": INDEXED_STR,
+        "status": str,
     },
 )
 
@@ -371,12 +374,9 @@ def resolve_requested_power(
 
 
 def resolve_reward_key(account: str, configured_reward_keys: dict = None):
-    reward_key = account
+    reward_key = None
     if configured_reward_keys is not None:
-        configured_reward_key = configured_reward_keys.get(account)
-        if configured_reward_key is not None:
-            reward_key = configured_reward_key
-
+        reward_key = configured_reward_keys.get(account)
     return normalize_reward_key(account, reward_key)
 
 
@@ -453,10 +453,6 @@ def remove_pending_unbond(kind: str, account: str, unbond_id: int):
         pending_unbond_links[kind, following, "previous"] = previous
     pending_unbond_links[kind, unbond_id, "previous"] = None
     pending_unbond_links[kind, unbond_id, "next"] = None
-
-
-def validator_registry_list():
-    return [registry_accounts[index] for index in range(registry_count.get())]
 
 
 def without_item(items: list, item: str):
@@ -618,10 +614,7 @@ def total_bonded(account: str):
 def can_accept_delegation(account: str):
     if is_jailed(account):
         return False
-    status = statuses[account]
-    return (
-        status == STATUS_PENDING or status == STATUS_ACTIVE or status == STATUS_APPROVED
-    )
+    return statuses[account] in [STATUS_PENDING, STATUS_ACTIVE, STATUS_APPROVED]
 
 
 def scaled_units(value: Any):
@@ -818,9 +811,7 @@ def is_known_validator(account: str):
         account in active_nodes_list()
         or account in candidate_list()
         or pending_registrations[account] == True
-        or statuses[account] == STATUS_APPROVED
-        or statuses[account] == STATUS_PENDING
-        or statuses[account] == STATUS_LEAVING
+        or statuses[account] in [STATUS_APPROVED, STATUS_PENDING, STATUS_LEAVING]
     )
 
 
@@ -1213,16 +1204,8 @@ def validator_record(account: str):
     )
 
 
-def ceil_div(value: int, divisor: int):
-    return (value + divisor - 1) // divisor
-
-
-def total_member_weight_internal():
-    return active_power(active_nodes_list())
-
-
 def require_total_power_within_limit():
-    assert total_member_weight_internal() <= MAX_TOTAL_VOTING_POWER, (
+    assert total_member_weight() <= MAX_TOTAL_VOTING_POWER, (
         "Total validator power exceeds the consensus maximum."
     )
 
@@ -1240,21 +1223,24 @@ def require_not_last_active_validator(account: str):
 
 def required_yes(total: int, empty_error: str):
     assert total > 0, empty_error
-    return ceil_div(total * PASS_THRESHOLD_NUMERATOR, PASS_THRESHOLD_DENOMINATOR)
+    return (
+        total * PASS_THRESHOLD_NUMERATOR + PASS_THRESHOLD_DENOMINATOR - 1
+    ) // PASS_THRESHOLD_DENOMINATOR
 
 
-def snapshot_vote_weights(proposal_id: int):
+def snapshot_vote_weights(proposal_id: int, members: list):
     total_weight = 0
-    for node in active_nodes_list():
+    for node in members:
         weight = effective_active_power(node)
         vote_weights[proposal_id, node] = weight
         total_weight += weight
     return total_weight
 
 
-def store_vote_record(proposal_id: int, voter: str, vote: str, weight: int):
+def store_vote_record(
+    proposal_id: int, voter: str, vote: str, weight: int, current_vote: dict
+):
     vote_records[proposal_id, voter] = vote
-    current_vote = votes[proposal_id]
     ValidatorProposalVotedEvent(
         {
             "proposal_id": proposal_id,
@@ -1716,18 +1702,18 @@ def apply_policy_update(arg: Any):
 
 @export
 def propose_vote(type_of_vote: str, arg: Any):
-    assert ctx.caller in active_nodes_list(), "Validators only."
+    member_snapshot = active_nodes_list()
+    assert ctx.caller in member_snapshot, "Validators only."
     assert type_of_vote in types.get(), "Invalid type."
     validate_vote_argument(type_of_vote, arg)
 
     proposal_id = total_votes.get() + 1
     total_votes.set(proposal_id)
 
-    total_weight_snapshot = snapshot_vote_weights(proposal_id)
+    total_weight_snapshot = snapshot_vote_weights(proposal_id, member_snapshot)
     proposer_weight = vote_weights[proposal_id, ctx.caller]
-    member_snapshot = active_nodes_list()
 
-    votes[proposal_id] = {
+    current_vote = {
         "yes": 1,
         "no": 0,
         "yes_weight": proposer_weight,
@@ -1756,27 +1742,25 @@ def propose_vote(type_of_vote: str, arg: Any):
     )
     if type_of_vote == "add_member":
         # Voters approve this power; later registration edits cannot change it.
-        current_vote = votes[proposal_id]
         current_vote["member_power"] = effective_requested_power(arg)
-        votes[proposal_id] = current_vote
+    votes[proposal_id] = current_vote
 
-    store_vote_record(proposal_id, ctx.caller, "yes", proposer_weight)
-    decide_finalize(proposal_id)
-    return votes[proposal_id]
+    store_vote_record(proposal_id, ctx.caller, "yes", proposer_weight, current_vote)
+    return decide_finalize(proposal_id, current_vote)
 
 
 @export
 def vote(proposal_id: int, vote: str):
-    assert votes[proposal_id], "Invalid proposal."
-    assert votes[proposal_id]["finalized"] == False, "Proposal already finalized."
-    assert now < votes[proposal_id]["expiry"], "Proposal expired."
+    current_vote = votes[proposal_id]
+    assert current_vote, "Invalid proposal."
+    assert current_vote["finalized"] == False, "Proposal already finalized."
+    assert now < current_vote["expiry"], "Proposal expired."
     assert vote in ["yes", "no"], "Invalid vote."
-    assert ctx.caller not in votes[proposal_id]["voters"], "Already voted."
+    assert ctx.caller not in current_vote["voters"], "Already voted."
 
     voter_weight = vote_weights[proposal_id, ctx.caller]
     assert voter_weight > 0, "Not eligible to vote on this proposal."
 
-    current_vote = votes[proposal_id]
     current_vote[vote] += 1
 
     if vote == "yes":
@@ -1787,18 +1771,17 @@ def vote(proposal_id: int, vote: str):
     current_vote["voters"].append(ctx.caller)
     votes[proposal_id] = current_vote
 
-    store_vote_record(proposal_id, ctx.caller, vote, voter_weight)
-    decide_finalize(proposal_id)
-    return votes[proposal_id]
+    store_vote_record(proposal_id, ctx.caller, vote, voter_weight, current_vote)
+    return decide_finalize(proposal_id, current_vote)
 
 
 @export
 def expire_vote(proposal_id: int):
-    assert votes[proposal_id], "Invalid proposal."
-    assert votes[proposal_id]["finalized"] == False, "Proposal already finalized."
-    assert now >= votes[proposal_id]["expiry"], "Proposal has not expired."
-
     current_vote = votes[proposal_id]
+    assert current_vote, "Invalid proposal."
+    assert current_vote["finalized"] == False, "Proposal already finalized."
+    assert now >= current_vote["expiry"], "Proposal has not expired."
+
     current_vote["finalized"] = True
     current_vote["status"] = STATUS_EXPIRED
     votes[proposal_id] = current_vote
@@ -1813,26 +1796,18 @@ def expire_vote(proposal_id: int):
     return current_vote
 
 
-def decide_finalize(proposal_id: int):
-    current_vote = votes[proposal_id]
+def decide_finalize(proposal_id: int, current_vote: dict):
     if current_vote["yes_weight"] >= current_vote["required_yes_weight"]:
-        finalize_vote(proposal_id)
-        return
-
-    remaining_weight = (
-        current_vote["total_weight_snapshot"]
-        - current_vote["yes_weight"]
-        - current_vote["no_weight"]
-    )
+        return finalize_vote(proposal_id, current_vote)
     if (
-        current_vote["yes_weight"] + remaining_weight
+        current_vote["total_weight_snapshot"] - current_vote["no_weight"]
         < current_vote["required_yes_weight"]
     ):
-        reject_vote(proposal_id)
+        return reject_vote(proposal_id, current_vote)
+    return current_vote
 
 
-def reject_vote(proposal_id: int):
-    current_vote = votes[proposal_id]
+def reject_vote(proposal_id: int, current_vote: dict):
     current_vote["finalized"] = True
     current_vote["status"] = STATUS_REJECTED
     votes[proposal_id] = current_vote
@@ -1844,6 +1819,7 @@ def reject_vote(proposal_id: int):
             "status": STATUS_REJECTED,
         }
     )
+    return current_vote
 
 
 def can_add_member(member: str):
@@ -1886,11 +1862,9 @@ def proposal_still_applies(current_vote: dict):
     return True
 
 
-def finalize_vote(proposal_id: int):
-    current_vote = votes[proposal_id]
+def finalize_vote(proposal_id: int, current_vote: dict):
     if proposal_still_applies(current_vote) == False:
-        reject_vote(proposal_id)
-        return votes[proposal_id]
+        return reject_vote(proposal_id, current_vote)
 
     vote_type = current_vote["type"]
     arg = current_vote["arg"]
@@ -1959,8 +1933,9 @@ def finalize_vote(proposal_id: int):
 
 @export
 def get_vote(proposal_id: int):
-    assert votes[proposal_id], "Invalid proposal."
-    return votes[proposal_id]
+    current_vote = votes[proposal_id]
+    assert current_vote, "Invalid proposal."
+    return current_vote
 
 
 @export
@@ -1982,8 +1957,9 @@ def get_vote_weight(proposal_id: int, voter: str):
 
 @export
 def get_vote_voter_snapshot(proposal_id: int):
-    assert votes[proposal_id], "Invalid proposal."
-    snapshot = votes[proposal_id].get("member_snapshot")
+    current_vote = votes[proposal_id]
+    assert current_vote, "Invalid proposal."
+    snapshot = current_vote.get("member_snapshot")
     if snapshot is None:
         return []
     return snapshot
@@ -1991,7 +1967,6 @@ def get_vote_voter_snapshot(proposal_id: int):
 
 @export
 def get_vote_records(proposal_id: int):
-    assert votes[proposal_id], "Invalid proposal."
     records = []
     for voter in get_vote_voter_snapshot(proposal_id):
         records.append(
@@ -2012,26 +1987,19 @@ def get_members():
 
 @export
 def get_active_validators():
-    validators = []
-    for node in active_nodes_list():
-        validators.append(validator_record(node))
-    return validators
+    return [validator_record(node) for node in active_nodes_list()]
 
 
 @export
 def get_pending_candidates():
-    current_candidates = []
-    for account in candidate_list():
-        current_candidates.append(validator_record(account))
-    return current_candidates
+    return [validator_record(account) for account in candidate_list()]
 
 
 @export
 def get_validators():
-    current_validators = []
-    for account in validator_registry_list():
-        current_validators.append(validator_record(account))
-    return current_validators
+    return [
+        validator_record(registry_accounts[index]) for index in range(registry_count.get())
+    ]
 
 
 @export
@@ -2095,7 +2063,7 @@ def member_weight(account: str):
 
 @export
 def total_member_weight():
-    return total_member_weight_internal()
+    return active_power(active_nodes_list())
 
 
 @export
@@ -2305,14 +2273,15 @@ def register(
 
     require_selection_capacity(ctx.caller, all_validator_accounts())
 
+    fee = registration_fee.get()
     currency.transfer_from(
-        amount=registration_fee.get(),
+        amount=fee,
         to=ctx.this,
         main_account=ctx.caller,
     )
 
     track_validator(ctx.caller, consensus_public_key, consensus_proof)
-    holdings[ctx.caller] = holdings[ctx.caller] + registration_fee.get()
+    holdings[ctx.caller] += fee
     pending_registrations[ctx.caller] = True
     statuses[ctx.caller] = STATUS_PENDING
     registered_at[ctx.caller] = now
@@ -2328,9 +2297,9 @@ def register(
     self_bond[ctx.caller] = self_bond[ctx.caller]
     total_delegated[ctx.caller] = total_delegated[ctx.caller]
 
+    reward_keys[ctx.caller] = normalize_reward_key(ctx.caller, reward_key)
     update_profile_fields(
         ctx.caller,
-        reward_key=normalize_reward_key(ctx.caller, reward_key),
         requested_validator_power=requested_validator_power,
         commission_bps_value=commission_bps_value,
         moniker=moniker,
