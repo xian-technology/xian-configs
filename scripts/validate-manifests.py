@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from fractions import Fraction
@@ -72,6 +73,13 @@ UPGRADE_LEAD_TIME_KEYS = (
     "upgrade_lead_floor_blocks",
 )
 EXECUTION_POLICY_KEY = "__execution_policy"
+# Who can manage a contract that genesis deploys.
+GENESIS_ROLES = (
+    "foundation.owner",
+    "con_nameservice.manager",
+    "con_pairs.owner",
+    "con_dex.owner",
+)
 
 try:
     from xian.account_registry import RECORD_PREFIX, validate_account_genesis
@@ -329,6 +337,24 @@ def validate_validator_coordinator(contracts: list[dict], *, bundle_path: Path) 
         )
 
 
+def validate_product_contracts() -> None:
+    """Every bundle deploys the pinned product contracts, from their pinned source."""
+    contracts_dir = REPO_ROOT / "contracts"
+    pins = json.loads((contracts_dir / "product_contracts.json").read_text(encoding="utf-8"))
+    for pin in pins:
+        source_path = contracts_dir / f"{pin['name']}.s.py"
+        if hashlib.sha256(source_path.read_bytes()).hexdigest() != pin["sha256"]:
+            raise SystemExit(
+                f"{source_path.name} differs from its pin in product_contracts.json; "
+                "run sync-product-contracts.py"
+            )
+    for bundle_name in ACTIVE_BUNDLE_NAMES:
+        bundle_path = contracts_dir / f"contracts_{bundle_name}.json"
+        contracts = json.loads(bundle_path.read_text(encoding="utf-8"))["contracts"]
+        for pin in pins:
+            find_contract(contracts, pin["name"], bundle_path=bundle_path)
+
+
 def validate_contract_bundles() -> None:
     contracts_dir = REPO_ROOT / "contracts"
     bundle_paths = sorted(contracts_dir.glob("contracts_*.json"))
@@ -556,11 +582,12 @@ def validate_final_mainnet_genesis(genesis: dict) -> None:
         raise SystemExit("final mainnet requires strict account policy v2 at genesis")
     state = _genesis_state(genesis)
     _validate_genesis_roster(state)
-    owner = state.get("foundation.owner")
-    if owner is not None and not (
-        state.get(f"{RECORD_PREFIX}{owner}") or state.get(f"{owner}.__xian_ir_v1__")
-    ):
-        raise SystemExit("final mainnet foundation.owner lacks a custody record or deployed code")
+    for role in GENESIS_ROLES:
+        holder = state.get(role)
+        if holder is not None and not (
+            state.get(f"{RECORD_PREFIX}{holder}") or state.get(f"{holder}.__xian_ir_v1__")
+        ):
+            raise SystemExit(f"final mainnet {role} lacks a custody record or deployed code")
 
 
 def validate_rendered_allocations(genesis: dict) -> None:
@@ -755,6 +782,7 @@ def validate_network_manifests() -> None:
 
 def main() -> int:
     verify_token_factory_artifacts()
+    validate_product_contracts()
     validate_network_manifests()
 
     validate_contract_bundles()

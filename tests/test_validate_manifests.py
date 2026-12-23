@@ -563,11 +563,15 @@ def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
     validate_manifests._validate_genesis_roster(state)
 
 
-def test_strict_genesis_requires_custody_of_the_foundation_owner():
-    owner = "ab" * 32
-    genesis = _final_genesis({"foundation.owner": owner})
-    with pytest.raises(SystemExit, match="foundation.owner"):
+@pytest.mark.parametrize(
+    "role",
+    ["foundation.owner", "con_nameservice.manager", "con_pairs.owner", "con_dex.owner"],
+)
+def test_strict_genesis_requires_custody_of_every_role(role):
+    genesis = _final_genesis({role: "ab" * 32})
+    with pytest.raises(SystemExit, match=role):
         validate_manifests.validate_final_mainnet_genesis(genesis)
+    validate_manifests.validate_final_mainnet_genesis(_final_genesis({role: "validators"}))
 
 
 def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatch):

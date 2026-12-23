@@ -26,6 +26,7 @@
     "allocation_source": "../../contracts/mainnet_allocations.json",
     "finalization_required": [
       "replace the draft allocation with the accepted launch allocation",
+      "accept the nameservice manager, price and opening, and the permanent owner of the DEX contracts",
       "approve the Malachite genesis validator roster and signing policy",
       "publish the approved bootstrap peer addresses",
       "refresh node_release_manifest and image pins from the stable release train",

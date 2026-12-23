@@ -1,0 +1,26 @@
+[
+  {
+    "name": "con_nameservice",
+    "bundle": "xian-contracts/contracts/nameservice/contract-bundle.json",
+    "version": "0.5.0",
+    "sha256": "af1d946b49dab2a01b07061e61caecc716bd2b893b282187ad2b5aeac4a531d0"
+  },
+  {
+    "name": "con_pairs",
+    "bundle": "xian-dex/contract-bundle.json",
+    "version": "0.2.3",
+    "sha256": "79adb17c587edbd02cd5d7b51edcf62941a9799b1869a3ae7611ec0ba0b104da"
+  },
+  {
+    "name": "con_dex",
+    "bundle": "xian-dex/contract-bundle.json",
+    "version": "0.2.3",
+    "sha256": "cf45a9c7a0b45b1dbd1264e3f0e73c10e3fecec98e5b73993a147e5857a5c7b1"
+  },
+  {
+    "name": "con_dex_helper",
+    "bundle": "xian-dex/contract-bundle.json",
+    "version": "0.2.3",
+    "sha256": "5df99437489a8fa5f2791cfd9e252664eb85c720a8ebc86884fe268dc20fd77e"
+  }
+]

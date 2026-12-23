@@ -119,6 +119,34 @@
         "emergency_upgrade_delay_blocks": 86400,
         "upgrade_lead_floor_blocks": 10000
       }
+    },
+    {
+      "name": "con_nameservice",
+      "owner": null,
+      "constructor_args": {
+        "manager_account": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e",
+        "price": 1,
+        "registration_open": false
+      }
+    },
+    {
+      "name": "con_pairs",
+      "owner": null,
+      "constructor_args": {
+        "owner_account": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
+      }
+    },
+    {
+      "name": "con_dex",
+      "owner": null,
+      "constructor_args": {
+        "owner_account": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
+      }
+    },
+    {
+      "name": "con_dex_helper",
+      "owner": null,
+      "constructor_args": null
     }
   ]
 }

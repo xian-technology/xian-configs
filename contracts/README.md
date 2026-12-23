@@ -24,6 +24,19 @@
   and currency balances. Standalone harnesses must deploy both in order.
   The launch policy suite reserves at least 44 KiB below the 1 MiB compiled
   IR limit for each contract.
+- Every bundle also deploys the nameservice (`con_nameservice`) and the DEX
+  (`con_pairs`, `con_dex`, `con_dex_helper`), so nobody can take these names
+  first. Their own repositories develop them. `product_contracts.json` pins the
+  copies here. Update both with `../scripts/sync-product-contracts.py`; after a
+  network's genesis is final, its copies stay as they are.
+- Genesis deploys contracts as `sys`, an account nobody can sign for. Name the
+  manager of a contract in its `constructor_args`. The genesis builder refuses a
+  bundle in which `sys` gets a role or a balance. A fresh localnet gives the
+  roles of `local_founder_account` to its own founder.
+- The draft mainnet bundle names the foundation owner as nameservice manager and
+  DEX owner, and keeps name registration closed. The manager can be changed
+  later, the DEX owner cannot. The last validation before mainnet requires a
+  custody record or deployed code for each of them.
 - `mainnet_allocations.json` is the source file for mainnet currency genesis
   balances. Run `../scripts/sync-mainnet-allocations.py` after editing it, then
   validate with `../scripts/validate-manifests.py`. Each holder appears once,
