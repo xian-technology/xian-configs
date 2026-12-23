@@ -78,7 +78,6 @@ last_rebalance_epoch = Variable()
 admission_epoch = Variable()
 admitted_new_power = Variable()
 
-STATUS_NONE = "none"
 STATUS_PENDING = "pending"
 STATUS_ACTIVE = "active"
 STATUS_LEAVING = "leaving"
