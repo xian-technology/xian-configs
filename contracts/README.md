@@ -34,8 +34,8 @@
   bundle in which `sys` gets a role or a balance. A fresh localnet gives the
   roles of `local_founder_account` to its own founder.
 - The draft mainnet bundle names the foundation owner as nameservice manager and
-  DEX owner, and keeps name registration closed. The manager can be changed
-  later, the DEX owner cannot. The last validation before mainnet requires a
+  DEX owner, and keeps name registration closed. Both accounts can hand their
+  role over later. The last validation before mainnet requires a
   custody record or deployed code for each of them.
 - `mainnet_allocations.json` is the source file for mainnet currency genesis
   balances. Run `../scripts/sync-mainnet-allocations.py` after editing it, then

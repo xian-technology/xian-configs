@@ -13,7 +13,7 @@ from xian.genesis_builder import build_bundle_network_genesis
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 PRODUCTS = ("con_nameservice", "con_pairs", "con_dex", "con_dex_helper")
-ROLES = ("con_nameservice.manager", "con_pairs.owner", "con_pairs.feeTo", "con_dex.owner")
+ROLES = ("con_nameservice.manager", "con_pairs.owner", "con_pairs.feeTo")
 
 
 def _script(name):

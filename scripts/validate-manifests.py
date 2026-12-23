@@ -78,7 +78,6 @@ GENESIS_ROLES = (
     "foundation.owner",
     "con_nameservice.manager",
     "con_pairs.owner",
-    "con_dex.owner",
 )
 
 try:

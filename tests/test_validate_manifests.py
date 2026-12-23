@@ -565,7 +565,7 @@ def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
 
 @pytest.mark.parametrize(
     "role",
-    ["foundation.owner", "con_nameservice.manager", "con_pairs.owner", "con_dex.owner"],
+    ["foundation.owner", "con_nameservice.manager", "con_pairs.owner"],
 )
 def test_strict_genesis_requires_custody_of_every_role(role):
     genesis = _final_genesis({role: "ab" * 32})

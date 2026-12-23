@@ -126,9 +126,7 @@
     {
       "name": "con_dex",
       "owner": null,
-      "constructor_args": {
-        "owner_account": "ee06a34cf08bf72ce592d26d36b90c79daba2829ba9634992d034318160d49f9"
-      }
+      "constructor_args": null
     },
     {
       "name": "con_dex_helper",
