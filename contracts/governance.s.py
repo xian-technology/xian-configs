@@ -410,14 +410,15 @@ def execute_contract_call(proposal_id: int):
 def validate_patch_identity(patch_id: str, bundle_hash: str):
     # The node can only load these patch IDs and compares SHA-256 text exactly.
     alphanumeric = "abcdefghijklmnopqrstuvwxyz0123456789"
+    assert isinstance(patch_id, str), "patch_id must be text."
     assert 3 <= len(patch_id) <= 128, "Invalid patch_id length."
     assert patch_id[0] in alphanumeric, "Invalid patch_id prefix."
-    for character in patch_id:
-        assert character in alphanumeric + "_-", "Invalid patch_id character."
+    # Stripping the allowed characters leaves any invalid character in place.
+    assert not patch_id.strip(alphanumeric + "_-"), "Invalid patch_id character."
 
+    assert isinstance(bundle_hash, str), "bundle_hash must be text."
     assert len(bundle_hash) == 64, "Invalid bundle_hash length."
-    for character in bundle_hash:
-        assert character in "0123456789abcdef", "Invalid bundle_hash character."
+    assert not bundle_hash.strip("0123456789abcdef"), "Invalid bundle_hash character."
 
 
 @export

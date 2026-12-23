@@ -1283,15 +1283,21 @@ def test_jailing_evidence_rebalances_even_after_this_epochs_rebalance(client):
         ("a" * 129, "a" * 64, "patch_id"),
         ("_abc", "a" * 64, "patch_id"),
         ("badID", "a" * 64, "patch_id"),
+        ("bad.id", "a" * 64, "patch_id"),
+        ("aéz", "a" * 64, "patch_id"),
+        (["a", "b", "c"], "a" * 64, "patch_id must be text"),
         ("abc", "abc123", "bundle_hash"),
         ("abc", "A" * 64, "bundle_hash"),
         ("abc", "g" * 64, "bundle_hash"),
+        ("abc", "0" * 32 + " " + "f" * 31, "bundle_hash"),
+        ("abc", ["a"] * 64, "bundle_hash must be text"),
     ],
 )
 def test_governance_refuses_patches_no_node_bundle_can_match(
     client, patch_id, bundle_hash, field
 ):
-    _deploy_validators(client, {"genesis_nodes": [NODE1]})
+    # Keep approval pending so event validation at scheduling cannot mask a bad proposal.
+    _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
     governance = submit_contract(
         client, "governance", "governance.s.py", {"membership_contract_name": "validators"}
     )
@@ -1303,6 +1309,7 @@ def test_governance_refuses_patches_no_node_bundle_can_match(
     with pytest.raises(AssertionError, match=field):
         governance.propose_state_patch(patch_id=patch_id, bundle_hash=bundle_hash, **kwargs)
     assert governance.proposal_count.get() == 0
+    assert client.raw_driver.get("governance.proposals:1:kind") is None
 
 
 @pytest.mark.parametrize("patch_id", ["0_-", "a" * 128])
