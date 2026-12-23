@@ -778,6 +778,25 @@ def test_registration_requires_a_canonical_lowercase_key(client, account):
     assert not client.raw_driver.get(f"validators.pending_registrations:{account}")
 
 
+@pytest.mark.parametrize("reward_key", [None, "", NODE1])
+def test_registration_validates_reward_recipient_and_refunds_the_fee(client, reward_key):
+    currency, validators = _deploy_validators(client)
+    _fund_candidate(client)
+    balance = currency.balance_of(address=CANDIDATE)
+
+    with pytest.raises(AssertionError, match="reserved storage separator"):
+        validators.register(reward_key="invalid:key", signer=CANDIDATE)
+    assert currency.balance_of(address=CANDIDATE) == balance
+
+    record = validators.register(reward_key=reward_key, signer=CANDIDATE)
+    recipient = reward_key or CANDIDATE
+    assert record["reward_key"] == recipient
+    assert currency.balance_of(address=CANDIDATE) == balance - 1000
+    before_refund = currency.balance_of(address=recipient)
+    validators.unregister(signer=CANDIDATE)
+    assert currency.balance_of(address=recipient) == before_refund + 1000
+
+
 def test_case_variant_cannot_take_a_second_validator_seat(client):
     _, validators = _deploy_validators(
         client,
@@ -806,6 +825,7 @@ def test_add_member_activates_with_the_power_fixed_at_proposal(client):
         type_of_vote="add_member", arg=CANDIDATE, signer=NODE1
     )
     assert proposal["member_power"] == 10
+    assert proposal["required_yes_weight"] == 24
     validators.vote(proposal_id=1, vote="yes", signer=NODE2)
 
     validators.update_registration(requested_validator_power=1000, signer=CANDIDATE)
@@ -994,6 +1014,36 @@ def test_epoch_rebalance_retains_the_set_when_nobody_is_eligible(client):
     assert validators.get_members() == [NODE1, NODE2]
     with pytest.raises(AssertionError, match="Already rebalanced"):
         validators.rebalance(signer=NODE1, environment={"block_num": 1})
+
+
+@pytest.mark.parametrize("no_weight", [2, 3])
+def test_vote_rejects_only_when_remaining_weight_cannot_pass(client, no_weight):
+    # Nine of eleven units are required. A no vote with weight two
+    # still allows approval, while weight three makes it impossible.
+    _, validators = _deploy_validators(
+        client,
+        {
+            "genesis_nodes": [NODE1, NODE2, NODE3],
+            "genesis_powers": {NODE1: 3, NODE2: no_weight, NODE3: 8 - no_weight},
+            "power_mode": "requested",
+        },
+    )
+    proposal = validators.propose_vote(
+        type_of_vote="topic_vote", arg={"topic": "x"}, signer=NODE1
+    )
+    assert proposal["required_yes_weight"] == 9
+
+    result = validators.vote(proposal_id=1, vote="no", signer=NODE2)
+    assert result == validators.get_vote(proposal_id=1)
+    assert result["no_weight"] == no_weight
+    if no_weight == 2:
+        assert result["status"] == "pending"
+        result = validators.vote(proposal_id=1, vote="yes", signer=NODE3)
+        assert result["yes_weight"] == 9
+        assert result["status"] == "approved"
+    else:
+        assert result["status"] == "rejected"
+    assert result["finalized"] is True
 
 
 def test_vote_returns_the_finalized_proposal_record(client):
