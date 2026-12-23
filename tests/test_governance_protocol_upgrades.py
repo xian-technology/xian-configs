@@ -114,6 +114,43 @@ def test_seed_accepts_equal_lead_times_down_to_one_block(client):
         assert governance.metadata[key] == 1
 
 
+def test_last_vote_can_reach_the_exact_threshold_after_a_no(client):
+    governance = deploy_governance(
+        client,
+        nodes=(NODE1, NODE2, NODE3),
+        approval_threshold_numerator=2,
+        approval_threshold_denominator=3,
+    )
+    proposal = upgrade(governance)
+    assert proposal["required_yes_votes"] == governance.required_votes_for() == 2
+    assert proposal["required_yes_weight"] == governance.required_vote_weight_for()
+
+    pending = governance.vote(
+        proposal_id=1, support=False, signer=NODE2, environment=at(101)
+    )
+    assert pending["status"] == "pending"
+    possible = pending["total_weight_snapshot"] - pending["no_weight"]
+    assert possible == pending["required_yes_weight"]
+    assert client.raw_driver.get("governance.protocol_changes:101:1") is None
+
+    result = governance.vote(
+        proposal_id=1,
+        support=True,
+        signer=NODE3,
+        environment=at(102),
+        return_full_output=True,
+    )
+    assert result["status_code"] == 0, result["result"]
+    approved = result["result"]
+    assert approved["status"] == "approved"
+    assert approved["yes_weight"] == approved["required_yes_weight"]
+    assert client.raw_driver.get("governance.protocol_changes:102:1") is True
+    vote = result["events"][0]
+    assert vote["event"] == "ProposalVoted"
+    assert vote["data_indexed"] == {"proposal_id": 1, "voter": NODE3, "vote": "yes"}
+    assert vote["data"] == {"yes_votes": 2, "no_votes": 1}
+
+
 def test_an_approved_upgrade_marks_its_block_and_is_scheduled_by_the_node(
     client, governance
 ):

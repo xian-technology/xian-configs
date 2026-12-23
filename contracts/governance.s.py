@@ -2,11 +2,11 @@ membership_contract = Variable()
 proposal_count = Variable()
 
 metadata = Hash()
-proposals = Hash(default_value=None)
-proposal_votes = Hash(default_value=None)
+proposals = Hash()
+proposal_votes = Hash()
 proposal_vote_counts = Hash(default_value=0)
 proposal_vote_weights = Hash(default_value=0)
-patches = Hash(default_value=None)
+patches = Hash()
 scheduled_patches = Hash(default_value=False)
 protocol_changes = Hash(default_value=False)
 
@@ -36,64 +36,67 @@ PROTOCOL_COMPONENT_NAMES = [
     "state_root",
 ]
 
+INDEXED_INT = {"type": int, "idx": True}
+INDEXED_STR = {"type": str, "idx": True}
+
 ProposalSubmittedEvent = LogEvent(
     "ProposalSubmitted",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "kind": {"type": str, "idx": True},
-        "proposer": {"type": str, "idx": True},
-        "summary": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "kind": INDEXED_STR,
+        "proposer": INDEXED_STR,
+        "summary": str,
     },
 )
 
 ProposalVotedEvent = LogEvent(
     "ProposalVoted",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "voter": {"type": str, "idx": True},
-        "vote": {"type": str, "idx": True},
-        "yes_votes": {"type": int},
-        "no_votes": {"type": int},
+        "proposal_id": INDEXED_INT,
+        "voter": INDEXED_STR,
+        "vote": INDEXED_STR,
+        "yes_votes": int,
+        "no_votes": int,
     },
 )
 
 ProposalApprovedEvent = LogEvent(
     "ProposalApproved",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "kind": {"type": str, "idx": True},
-        "approver": {"type": str, "idx": True},
+        "proposal_id": INDEXED_INT,
+        "kind": INDEXED_STR,
+        "approver": INDEXED_STR,
     },
 )
 
 ProposalExecutedEvent = LogEvent(
     "ProposalExecuted",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "target_contract": {"type": str, "idx": True},
-        "target_function": {"type": str, "idx": True},
-        "executor": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "target_contract": INDEXED_STR,
+        "target_function": INDEXED_STR,
+        "executor": str,
     },
 )
 
 StatePatchScheduledEvent = LogEvent(
     "StatePatchScheduled",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "patch_id": {"type": str, "idx": True},
-        "activation_height": {"type": int, "idx": True},
-        "bundle_hash": {"type": str},
-        "emergency": {"type": str},
+        "proposal_id": INDEXED_INT,
+        "patch_id": INDEXED_STR,
+        "activation_height": INDEXED_INT,
+        "bundle_hash": str,
+        "emergency": str,
     },
 )
 
 ProtocolChangeApprovedEvent = LogEvent(
     "ProtocolChangeApproved",
     {
-        "proposal_id": {"type": int, "idx": True},
-        "kind": {"type": str, "idx": True},
-        "protocol": {"type": int, "idx": True},
-        "activation_height": {"type": int},
+        "proposal_id": INDEXED_INT,
+        "kind": INDEXED_STR,
+        "protocol": INDEXED_INT,
+        "activation_height": int,
     },
 )
 
@@ -157,10 +160,6 @@ def membership():
     return importlib.import_module(membership_contract.get())
 
 
-def get_members_internal():
-    return membership().get_members()
-
-
 def uses_weighted_membership():
     membership_name = membership_contract.get()
     return importlib.has_export(
@@ -171,38 +170,23 @@ def uses_weighted_membership():
 def get_total_member_weight():
     if uses_weighted_membership():
         total_weight = membership().total_member_weight()
-        if total_weight is None:
-            return len(get_members_internal())
-        if total_weight <= 0:
-            return len(get_members_internal())
-        return total_weight
-    return len(get_members_internal())
+        if total_weight is not None and total_weight > 0:
+            return total_weight
+    return len(get_members())
 
 
 def require_member():
     assert membership().is_member(account=ctx.caller), "Only members can govern."
 
 
-def next_proposal_id():
-    proposal_id = proposal_count.get() + 1
-    proposal_count.set(proposal_id)
-    return proposal_id
-
-
-def ceil_div(value: int, divisor: int):
-    return (value + divisor - 1) // divisor
-
-
 def threshold_for(total: int, emergency: bool):
     if emergency:
-        return ceil_div(
-            total * metadata["emergency_threshold_numerator"],
-            metadata["emergency_threshold_denominator"],
-        )
-    return ceil_div(
-        total * metadata["approval_threshold_numerator"],
-        metadata["approval_threshold_denominator"],
-    )
+        numerator = metadata["emergency_threshold_numerator"]
+        denominator = metadata["emergency_threshold_denominator"]
+    else:
+        numerator = metadata["approval_threshold_numerator"]
+        denominator = metadata["approval_threshold_denominator"]
+    return (total * numerator + denominator - 1) // denominator
 
 
 def required_yes_votes_for_member_total(member_total: int, emergency: bool):
@@ -215,9 +199,10 @@ def required_yes_weight_for_total(total_weight: int, emergency: bool):
     return threshold_for(total_weight, emergency)
 
 
-def snapshot_member_weights(proposal_id: int, members: list):
-    weighted = uses_weighted_membership()
+def snapshot_member_weights(proposal_id: int):
     member_contract = membership()
+    members = member_contract.get_members()
+    weighted = uses_weighted_membership()
     total_weight = 0
     for member in members:
         weight = 1
@@ -227,27 +212,28 @@ def snapshot_member_weights(proposal_id: int, members: list):
                 weight = 0
         proposal_vote_weights[proposal_id, member] = weight
         total_weight += weight
-    return total_weight
+    return len(members), total_weight
 
 
 def require_open_proposal(proposal_id: int):
-    assert proposals[proposal_id, "kind"], "Proposal does not exist."
+    kind = proposals[proposal_id, "kind"]
+    assert kind, "Proposal does not exist."
     assert (
         proposals[proposal_id, "status"] == STATUS_PENDING
     ), "Proposal is not open."
     assert now < proposals[proposal_id, "expires_at"], "Proposal expired."
-    if proposals[proposal_id, "kind"] == KIND_STATE_PATCH:
+    if kind == KIND_STATE_PATCH:
         assert block_num <= proposals[proposal_id, "activation_height"], (
             "Patch activation height has passed; submit a new proposal."
         )
 
 
-def initialize_proposal(proposal_id: int, kind: str, summary: str, emergency: bool):
+def initialize_proposal(kind: str, summary: str, emergency: bool):
+    proposal_id = proposal_count.get() + 1
+    proposal_count.set(proposal_id)
     if summary is None:
         summary = ""
-    members = get_members_internal()
-    member_total = len(members)
-    total_weight = snapshot_member_weights(proposal_id, members)
+    member_total, total_weight = snapshot_member_weights(proposal_id)
     proposals[proposal_id, "kind"] = kind
     proposals[proposal_id, "summary"] = summary
     proposals[proposal_id, "proposer"] = ctx.caller
@@ -277,6 +263,7 @@ def initialize_proposal(proposal_id: int, kind: str, summary: str, emergency: bo
             "summary": summary,
         }
     )
+    return proposal_id
 
 
 def record_vote(proposal_id: int, support: bool):
@@ -285,10 +272,7 @@ def record_vote(proposal_id: int, support: bool):
     voter_weight = proposal_vote_weights[proposal_id, ctx.caller]
     assert voter_weight > 0, "Not eligible to vote on this proposal."
 
-    vote_label = "yes"
-    if not support:
-        vote_label = "no"
-
+    vote_label = "yes" if support else "no"
     proposal_votes[proposal_id, ctx.caller] = vote_label
     proposal_vote_counts[proposal_id, vote_label] += 1
     proposal_vote_counts[proposal_id, vote_label + "_weight"] += voter_weight
@@ -302,20 +286,21 @@ def record_vote(proposal_id: int, support: bool):
         }
     )
     maybe_finalize(proposal_id)
+    return get_proposal(proposal_id)
 
 
 def maybe_finalize(proposal_id: int):
     yes_weight = proposal_vote_counts[proposal_id, "yes_weight"]
-    no_weight = proposal_vote_counts[proposal_id, "no_weight"]
-    total_weight = proposals[proposal_id, "total_weight_snapshot"]
     required_weight = proposals[proposal_id, "required_yes_weight"]
 
     if yes_weight >= required_weight:
         approve_proposal(proposal_id)
         return
 
-    remaining_weight = total_weight - yes_weight - no_weight
-    if yes_weight + remaining_weight < required_weight:
+    # Total weight minus no votes is the most support still possible.
+    total_weight = proposals[proposal_id, "total_weight_snapshot"]
+    no_weight = proposal_vote_counts[proposal_id, "no_weight"]
+    if total_weight - no_weight < required_weight:
         close_proposal(proposal_id, STATUS_REJECTED)
 
 
@@ -329,15 +314,15 @@ def close_proposal(proposal_id: int, status: str):
 def approve_proposal(proposal_id: int):
     close_proposal(proposal_id, STATUS_APPROVED)
     proposals[proposal_id, "approved_at"] = now
+    kind = proposals[proposal_id, "kind"]
     ProposalApprovedEvent(
         {
             "proposal_id": proposal_id,
-            "kind": proposals[proposal_id, "kind"],
+            "kind": kind,
             "approver": ctx.caller,
         }
     )
 
-    kind = proposals[proposal_id, "kind"]
     if kind == KIND_STATE_PATCH:
         approve_state_patch(proposal_id)
         return
@@ -354,9 +339,7 @@ def approve_state_patch(proposal_id: int):
     patches[patch_id, "approved_at"] = now
     scheduled_patches[activation_height, patch_id] = True
 
-    emergency_label = "false"
-    if proposals[proposal_id, "emergency"]:
-        emergency_label = "true"
+    emergency_label = "true" if proposals[proposal_id, "emergency"] else "false"
 
     StatePatchScheduledEvent(
         {
@@ -440,16 +423,15 @@ def propose_state_patch(
     assert patches[patch_id, "proposal_id"] is None, "Patch already exists."
     assert activation_height > block_num, "Patch must target a future block."
 
-    min_delay = metadata["min_patch_delay_blocks"]
-    if emergency:
-        min_delay = metadata["emergency_patch_delay_blocks"]
+    min_delay = metadata[
+        "emergency_patch_delay_blocks" if emergency else "min_patch_delay_blocks"
+    ]
 
     assert (
         activation_height >= block_num + min_delay
     ), "Patch activation height is too soon."
 
-    proposal_id = next_proposal_id()
-    initialize_proposal(proposal_id, KIND_STATE_PATCH, summary, emergency)
+    proposal_id = initialize_proposal(KIND_STATE_PATCH, summary, emergency)
 
     proposals[proposal_id, "patch_id"] = patch_id
     proposals[proposal_id, "bundle_hash"] = bundle_hash
@@ -465,8 +447,7 @@ def propose_state_patch(
     patches[patch_id, "status"] = STATUS_PROPOSED
     patches[patch_id, "created_at"] = now
 
-    record_vote(proposal_id, True)
-    return get_proposal(proposal_id)
+    return record_vote(proposal_id, True)
 
 
 def require_protocol_change(protocol: int, emergency: bool):
@@ -489,8 +470,7 @@ def validate_protocol_components(components: dict):
 
 
 def open_protocol_change(kind: str, protocol: int, summary: str, emergency: bool):
-    proposal_id = next_proposal_id()
-    initialize_proposal(proposal_id, kind, summary, emergency)
+    proposal_id = initialize_proposal(kind, summary, emergency)
     proposals[proposal_id, "protocol"] = protocol
     return proposal_id
 
@@ -506,9 +486,9 @@ def propose_protocol_upgrade(
 ):
     require_protocol_change(protocol, emergency)
     validate_protocol_components(components)
-    delay = metadata["min_upgrade_delay_blocks"]
-    if emergency:
-        delay = metadata["emergency_upgrade_delay_blocks"]
+    delay = metadata[
+        "emergency_upgrade_delay_blocks" if emergency else "min_upgrade_delay_blocks"
+    ]
     assert (
         activation_height >= block_num + delay
     ), "Upgrade activation_height is too soon."
@@ -520,16 +500,14 @@ def propose_protocol_upgrade(
     proposals[proposal_id, "components"] = components
     proposals[proposal_id, "uri"] = uri
 
-    record_vote(proposal_id, True)
-    return get_proposal(proposal_id)
+    return record_vote(proposal_id, True)
 
 
 @export
 def propose_protocol_cancel(protocol: int, summary: str = "", emergency: bool = False):
     require_protocol_change(protocol, emergency)
     proposal_id = open_protocol_change(KIND_PROTOCOL_CANCEL, protocol, summary, emergency)
-    record_vote(proposal_id, True)
-    return get_proposal(proposal_id)
+    return record_vote(proposal_id, True)
 
 
 @export
@@ -540,27 +518,22 @@ def propose_contract_call(
     summary: str = "",
 ):
     require_member()
-    if summary is None:
-        summary = ""
     assert target_contract, "target_contract is required."
     assert target_function, "target_function is required."
 
-    proposal_id = next_proposal_id()
-    initialize_proposal(proposal_id, KIND_CONTRACT_CALL, summary, False)
+    proposal_id = initialize_proposal(KIND_CONTRACT_CALL, summary, False)
 
     proposals[proposal_id, "target_contract"] = target_contract
     proposals[proposal_id, "target_function"] = target_function
     proposals[proposal_id, "kwargs"] = kwargs
 
-    record_vote(proposal_id, True)
-    return get_proposal(proposal_id)
+    return record_vote(proposal_id, True)
 
 
 @export
 def vote(proposal_id: int, support: bool):
     assert isinstance(support, bool), "support must be a boolean."
-    record_vote(proposal_id, support)
-    return get_proposal(proposal_id)
+    return record_vote(proposal_id, support)
 
 
 @export
@@ -639,12 +612,12 @@ def is_patch_approved(patch_id: str):
 
 @export
 def get_members():
-    return get_members_internal()
+    return membership().get_members()
 
 
 @export
 def required_votes_for(emergency: bool = False):
-    return required_yes_votes_for_member_total(len(get_members_internal()), emergency)
+    return required_yes_votes_for_member_total(len(get_members()), emergency)
 
 
 @export
