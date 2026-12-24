@@ -2,10 +2,10 @@
 
 time_anchor_counter = Variable()
 time_anchor_head = Variable()
-time_anchor_jobs = Hash(default_value=None)
-validator_exit_anchors = Hash(default_value=None)
-exit_anchor_times = Hash(default_value=None)
-unbond_exit_anchors = Hash(default_value=None)
+time_anchor_jobs = Hash()
+validator_exit_anchors = Hash()
+exit_anchor_times = Hash()
+unbond_exit_anchors = Hash()
 MAX_TIME_ANCHOR_WORK = 32
 SYSTEM_STAKE_TIME_CALLER = "__stake_time_driver__"
 EXITED_STATUSES = ["left", "removed", "withdrawn"]
@@ -14,7 +14,7 @@ pending_head = Variable()
 pending_tail = Variable()
 job_counter = Variable()
 job_count = Variable()
-jobs = Hash(default_value=None)
+jobs = Hash()
 pending_counts = Hash(default_value=0)
 self_bonds = ForeignHash(foreign_contract="validators", foreign_name="self_bond")
 delegated = ForeignHash(foreign_contract="validators", foreign_name="total_delegated")
@@ -28,8 +28,8 @@ unbonds = ForeignHash(foreign_contract="validators", foreign_name="pending_unbon
 policy_config = ForeignHash(foreign_contract="validators", foreign_name="config")
 unbond_totals = Hash(default_value=0)
 unbond_heap_sizes = Hash(default_value=0)
-unbond_heap_nodes = Hash(default_value=None)
-unbond_heap_positions = Hash(default_value=None)
+unbond_heap_nodes = Hash()
+unbond_heap_positions = Hash()
 view_delegator_counts = ForeignHash(
     foreign_contract="validators", foreign_name="delegator_counts"
 )
@@ -89,11 +89,7 @@ view_reward_per_share = ForeignHash(
 view_reward_pool = ForeignHash(
     foreign_contract="validators", foreign_name="reward_pool"
 )
-view_self_bond = ForeignHash(foreign_contract="validators", foreign_name="self_bond")
 view_statuses = ForeignHash(foreign_contract="validators", foreign_name="statuses")
-view_total_delegated = ForeignHash(
-    foreign_contract="validators", foreign_name="total_delegated"
-)
 view_total_shares = ForeignHash(
     foreign_contract="validators", foreign_name="total_shares"
 )
@@ -219,12 +215,12 @@ def release_unbond(unbond_id: int):
         sift_unbond_down(validator, position)
 
 
-def rekey_unbond(unbond_id: int):
-    record = unbonds[unbond_id]
+def set_unbond_time(unbond_id: int, validator: str, unlock: Any):
+    membership().set_unbond_unlock(unbond_id=unbond_id, unlock_at=unlock)
     position = unbond_heap_positions[unbond_id]
     assert position is not None, "Unbond is not indexed."
     # A time anchor replaces None (infinity) with its first concrete date.
-    sift_unbond_up(record["validator"], position)
+    sift_unbond_up(validator, position)
 
 
 @export
@@ -271,8 +267,7 @@ def anchor_unbond_time(unbond_id: int):
     start = unbond_time_start(unbond_id)
     assert start is not None, "Exit time anchor pending."
     unlock = start + datetime.timedelta(days=record["unbonding_period_days"])
-    membership().set_unbond_unlock(unbond_id=unbond_id, unlock_at=unlock)
-    rekey_unbond(unbond_id)
+    set_unbond_time(unbond_id, record["validator"], unlock)
 
 
 @export
@@ -282,8 +277,7 @@ def track_unbond_time(unbond_id: int):
     if view_statuses[record["validator"]] in EXITED_STATUSES:
         unbond_exit_anchors[unbond_id] = validator_exit_anchors[record["validator"]]
     if record["unbonding_period_days"] == 0:
-        membership().set_unbond_unlock(unbond_id=unbond_id, unlock_at=now)
-        rekey_unbond(unbond_id)
+        set_unbond_time(unbond_id, record["validator"], now)
     elif (
         unbond_exit_anchors[unbond_id] is not None
         and unbond_time_start(unbond_id) is not None
@@ -300,9 +294,8 @@ def process_time_anchor(job_id: int, job: dict):
         anchor_unbond_time(job["reference"])
     time_anchor_jobs[job_id] = None
     if job_id == time_anchor_counter.get():
-        time_anchor_head.set(None)
-    else:
-        time_anchor_head.set(job_id + 1)
+        return None
+    return job_id + 1
 
 
 @export
@@ -312,14 +305,16 @@ def process_time_anchors(max_work: int = MAX_TIME_ANCHOR_WORK):
         "Invalid time anchor batch work."
     )
     processed = 0
-    while processed < max_work and time_anchor_head.get() is not None:
-        job_id = time_anchor_head.get()
+    job_id = time_anchor_head.get()
+    while processed < max_work and job_id is not None:
         job = time_anchor_jobs[job_id]
         if job["height"] >= current_block_number():
             break
-        process_time_anchor(job_id, job)
+        job_id = process_time_anchor(job_id, job)
         processed += 1
-    return {"processed": processed, "head": time_anchor_head.get()}
+    if processed > 0:
+        time_anchor_head.set(job_id)
+    return {"processed": processed, "head": job_id}
 
 
 def pending_cursor(job: dict):
@@ -340,7 +335,7 @@ def initialize_pending_slash(job: dict):
 def validate_penalty_request(
     slash_bps: int, reason: str, infraction_height: int = None
 ):
-    assert is_integer(slash_bps) and slash_bps > 0 and slash_bps <= 10000, (
+    assert is_integer(slash_bps) and 0 < slash_bps <= 10000, (
         "Bad slash bps."
     )
     assert infraction_height is None or (
@@ -417,24 +412,21 @@ def pending_participant_slash(job: dict, amount: decimal):
     return part
 
 
-LIVE_SLASH_PHASES = {
-    "self_bond": ["self_amount", "self_bond_slashed"],
-    "delegation_pool": ["pool_amount", "delegated_slashed"],
-}
-
-
-def apply_pending_live_part(job: dict, kind: str):
-    phase = LIVE_SLASH_PHASES[kind]
-    part = pending_participant_slash(job, job[phase[0]])
+def apply_pending_live_part(job: dict, kind: str, amount: decimal):
+    part = pending_participant_slash(job, amount)
     membership().apply_pending_slash_part(account=job["member"], kind=kind, amount=part)
-    job[phase[1]] = part
+    return part
 
 
 def apply_pending_live_slash(job: dict):
     # Reward splitting can observe live stake after this system call. Keep
     # the self/pool ratio on one side of the penalty at every block boundary.
-    apply_pending_live_part(job, "self_bond")
-    apply_pending_live_part(job, "delegation_pool")
+    job["self_bond_slashed"] = apply_pending_live_part(
+        job, "self_bond", job["self_amount"]
+    )
+    job["delegated_slashed"] = apply_pending_live_part(
+        job, "delegation_pool", job["pool_amount"]
+    )
     job["cursor"] = pending_cursor(job)
     job["status"] = "pending_unbonds"
 
@@ -497,25 +489,26 @@ def pending_slash_step(job: dict):
 @export
 def process_pending_slashes(max_work: int = MAX_SLASH_BATCH_WORK):
     assert ctx.caller == "__penalty_driver__", "Driver only."
-    assert is_integer(max_work) and max_work > 0 and max_work <= MAX_SLASH_BATCH_WORK, (
+    assert is_integer(max_work) and 0 < max_work <= MAX_SLASH_BATCH_WORK, (
         "Invalid batch work."
     )
     processed = 0
     completed = 0
-    while processed < max_work and pending_head.get() is not None:
-        job_id = pending_head.get()
+    job_id = pending_head.get()
+    while processed < max_work and job_id is not None:
         job = jobs[job_id]
         pending_slash_step(job)
         jobs[job_id] = job
         if job["status"] == "complete":
             completed += 1
+            job_id = job["next_job"]
         processed += 1
     if completed > 0:
         membership().rebalance_after_penalties()
     return {
         "processed": processed,
         "completed": completed,
-        "head": pending_head.get(),
+        "head": job_id,
         "pending_jobs": job_count.get(),
     }
 
@@ -535,6 +528,9 @@ def stored_value(value: Any, fallback: Any):
 def describe_validator(account: str, derived: dict):
     require_validators()
     summary = get_unbond_summary(account)
+    registration_bond = stored_value(view_holdings[account], 0)
+    self_bond = stored_value(self_bonds[account], 0)
+    total_delegated = stored_value(delegated[account], 0)
     return {
         "account": account,
         "status": stored_value(view_statuses[account], ""),
@@ -556,12 +552,11 @@ def describe_validator(account: str, derived: dict):
         "moniker": stored_value(view_monikers[account], ""),
         "network_endpoint": stored_value(view_network_endpoints[account], ""),
         "metadata_uri": stored_value(view_metadata_uris[account], ""),
-        "bond": stored_value(view_holdings[account], 0),
-        "registration_bond": stored_value(view_holdings[account], 0),
-        "self_bond": stored_value(view_self_bond[account], 0),
-        "total_delegated": stored_value(view_total_delegated[account], 0),
-        "total_bond": stored_value(self_bonds[account], 0)
-        + stored_value(delegated[account], 0),
+        "bond": registration_bond,
+        "registration_bond": registration_bond,
+        "self_bond": self_bond,
+        "total_delegated": total_delegated,
+        "total_bond": self_bond + total_delegated,
         "commission_bps": derived["commission_bps"],
         "total_shares": stored_value(view_total_shares[account], 0),
         "delegator_count": stored_value(view_delegator_counts[account], 0),
@@ -586,7 +581,7 @@ def describe_validator(account: str, derived: dict):
 
 
 def is_number(value: Any):
-    return isinstance(value, (int, decimal)) and isinstance(value, bool) == False
+    return isinstance(value, (int, decimal)) and not isinstance(value, bool)
 
 
 def validate_non_empty_string(value: Any, label: str):
@@ -644,23 +639,22 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
     require_validators()
     if type_of_vote in ["add_member", "remove_member", "unjail_member"]:
         validate_non_empty_string(arg, "Member")
-    if type_of_vote == "jail_member":
+    elif type_of_vote == "jail_member":
         validate_object_argument(arg, ["member", "reason"], ["member"])
-        member = arg["member"]
-        validate_non_empty_string(member, "Member")
-        validate_optional_string(arg.get("reason"), "Reason")
-        assert arg.get("reason") != "downtime", "The downtime reason is reserved."
+        validate_non_empty_string(arg["member"], "Member")
+        reason = arg.get("reason")
+        validate_optional_string(reason, "Reason")
+        assert reason != "downtime", "The downtime reason is reserved."
 
-    if type_of_vote == "slash_member":
+    elif type_of_vote == "slash_member":
         validate_object_argument(
             arg,
             ["member", "slash_bps", "reason", "infraction_height"],
             ["member", "slash_bps"],
         )
-        member = arg["member"]
         slash_bps = arg["slash_bps"]
         infraction_height = arg.get("infraction_height")
-        validate_non_empty_string(member, "Member")
+        validate_non_empty_string(arg["member"], "Member")
         assert is_integer(slash_bps), "Slash bps must be an integer."
         validate_optional_string(arg.get("reason"), "Reason")
         if infraction_height is not None:
@@ -671,19 +665,18 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
         assert slash_bps > 0, "Slash bps <= 0"
         assert slash_bps <= 10000, "Slash bps > 10000"
 
-    if type_of_vote == "set_member_power":
+    elif type_of_vote == "set_member_power":
         validate_object_argument(arg, ["member", "power"], ["member", "power"])
-        member = arg["member"]
         power = arg["power"]
-        validate_non_empty_string(member, "Member")
+        validate_non_empty_string(arg["member"], "Member")
         assert is_integer(power), "Power must be an integer."
         assert power > 0, "Power <= 0"
 
-    if type_of_vote == "change_registration_fee":
+    elif type_of_vote == "change_registration_fee":
         assert is_number(arg), "Registration fee must be numeric."
         assert arg > 0, "Registration fee <= 0"
 
-    if type_of_vote == "reward_change":
+    elif type_of_vote == "reward_change":
         assert isinstance(arg, list), "Reward split must be a list."
         assert len(arg) == 4, "Reward split must have 4 values."
         for value in arg:
@@ -691,7 +684,7 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
             assert value >= 0, "Reward split values must be non-negative."
         assert sum(arg) == 1, "Reward split must sum to 1."
 
-    if type_of_vote == "dao_payout":
+    elif type_of_vote == "dao_payout":
         validate_object_argument(
             arg,
             ["contract_name", "amount", "to"],
@@ -703,11 +696,11 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
         assert arg["amount"] > 0, "DAO amount must be positive."
         validate_non_empty_string(arg["to"], "DAO recipient")
 
-    if type_of_vote == "chi_cost_change":
+    elif type_of_vote == "chi_cost_change":
         assert is_integer(arg), "Chi cost must be an integer."
         assert arg > 0, "Chi cost must be positive."
 
-    if type_of_vote == "change_types":
+    elif type_of_vote == "change_types":
         assert isinstance(arg, list), "Vote types must be a list."
         assert len(arg) > 0, "Vote types must not be empty."
         seen_types = []
@@ -720,7 +713,7 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
                 "Missing recovery vote type: " + recovery_vote_type
             )
 
-    if type_of_vote == "topic_vote":
+    elif type_of_vote == "topic_vote":
         validate_object_argument(arg, ["topic"], ["topic"])
         validate_non_empty_string(arg["topic"], "Topic")
 
@@ -728,29 +721,26 @@ def validate_vote(type_of_vote: str, arg: Any, recovery: list):
 MAX_UNBOND_PAGE_SIZE = 100
 
 
-def unbond_ids(kind: str, account: str):
-    result = []
-    current = unbond_heads[kind, account]
-    while current is not None:
-        result.append(current)
-        current = unbond_links[kind, current, "next"]
-    return result
-
-
 @export
 def get_pending_unbond_ids(owner: str):
-    return unbond_ids("owner", owner)
+    result = []
+    current = unbond_heads["owner", owner]
+    while current is not None:
+        result.append(current)
+        current = unbond_links["owner", current, "next"]
+    return result
 
 
 @export
 def get_pending_unbond_page(
     owner: str, cursor: int = None, limit: int = MAX_UNBOND_PAGE_SIZE
 ):
-    assert is_integer(limit) and limit > 0 and limit <= MAX_UNBOND_PAGE_SIZE, (
+    assert is_integer(limit) and 0 < limit <= MAX_UNBOND_PAGE_SIZE, (
         "Invalid page size."
     )
-    current = unbond_heads["owner", owner]
-    if cursor is not None:
+    if cursor is None:
+        current = unbond_heads["owner", owner]
+    else:
         assert is_integer(cursor) and cursor > 0, "Invalid unbond cursor."
         record = unbonds[cursor]
         assert (
