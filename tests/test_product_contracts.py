@@ -1,4 +1,4 @@
-"""The nameservice and the DEX exist from the genesis block on, managed by a real account."""
+"""The nameservice, the DEX and the DAO factory exist from the genesis block on."""
 
 import hashlib
 import importlib.util
@@ -12,7 +12,14 @@ from xian.genesis_builder import build_bundle_network_genesis
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-PRODUCTS = ("con_nameservice", "con_pairs", "con_dex", "con_dex_helper")
+PRODUCTS = (
+    "con_nameservice",
+    "con_pairs",
+    "con_dex",
+    "con_dex_helper",
+    "con_dao_power",
+    "con_dao_factory",
+)
 ROLES = ("con_nameservice.manager", "con_pairs.owner", "con_pairs.feeTo")
 
 
@@ -54,6 +61,8 @@ def test_genesis_deploys_the_products_under_the_foundation_account(network, name
     assert [name for name in PRODUCTS if f"{name}.__xian_ir_v1__" not in state] == []
     assert {state[role] for role in ROLES} == {state["foundation.owner"]}
     assert state["con_nameservice.enabled"] is names_open
+    assert state["con_dao_factory.power_contract"] == "con_dao_power"
+    assert state["con_dao_power.unlock_seconds"] == 3 * 24 * 60 * 60
 
 
 @pytest.mark.parametrize("network", ["local", "local-matrict", "mainnet"])

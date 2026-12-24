@@ -27,6 +27,7 @@
     "finalization_required": [
       "replace the draft allocation with the accepted launch allocation",
       "accept the nameservice manager, price and opening, and the owner of the DEX",
+      "accept how long voting tokens stay locked after a DAO member unlocks them",
       "approve the Malachite genesis validator roster and signing policy",
       "publish the approved bootstrap peer addresses",
       "refresh node_release_manifest and image pins from the stable release train",

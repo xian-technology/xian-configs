@@ -145,6 +145,20 @@
       "name": "con_dex_helper",
       "owner": null,
       "constructor_args": null
+    },
+    {
+      "name": "con_dao_power",
+      "owner": null,
+      "constructor_args": {
+        "unlock_period_seconds": 259200
+      }
+    },
+    {
+      "name": "con_dao_factory",
+      "owner": null,
+      "constructor_args": {
+        "power": "con_dao_power"
+      }
     }
   ]
 }
