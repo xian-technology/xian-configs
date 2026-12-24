@@ -270,21 +270,31 @@ def test_rewards_update_requires_validators(client):
 
     assert rewards.current_value() == new_split
 
-    with pytest.raises(AssertionError, match="non-negative"):
-        rewards.set_value(
-            new_value=[Decimal("0.7"), Decimal("-0.1"), 0, Decimal("0.4")],
-            signer="validators",
-        )
 
-
-def test_rewards_seed_validates_the_initial_split(client):
-    with pytest.raises(AssertionError, match="non-negative"):
+@pytest.mark.parametrize(
+    "split, message",
+    [
+        ([1, 0, 0], "4 values"),
+        ([1, False, 0, 0], "numeric"),
+        ([1, 0, 0, "0"], "numeric"),
+        ([Decimal("0.7"), Decimal("-0.1"), 0, Decimal("0.4")], "non-negative"),
+        ([1, 0, 0, Decimal("1e-30")], "sum to 1"),
+        ([0, 0, 0, 0], "sum to 1"),
+    ],
+)
+def test_rewards_seed_and_update_reject_invalid_splits(client, split, message):
+    with pytest.raises(AssertionError, match=message):
         submit_contract(
-            client,
-            "rewards",
-            "rewards.s.py",
-            {"initial_split": [Decimal("0.7"), Decimal("-0.1"), 0, Decimal("0.4")]},
+            client, "rewards", "rewards.s.py", {"initial_split": split}
         )
+
+    initial = [0, 1, 0, 0]
+    rewards = submit_contract(
+        client, "rewards", "rewards.s.py", {"initial_split": initial}
+    )
+    with pytest.raises(AssertionError, match=message):
+        rewards.set_value(new_value=split, signer="validators")
+    assert rewards.current_value() == initial
 
 
 def _deploy_validators(client, constructor_args=None):
