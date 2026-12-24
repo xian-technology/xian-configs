@@ -15,7 +15,7 @@
     "name": "con_dex",
     "bundle": "xian-dex/contract-bundle.json",
     "version": "0.3.0",
-    "sha256": "64d9acc42605df4bdca2916402f75d578ec9852ad0039c16f2602572d8a428f7"
+    "sha256": "83297e64f27cd0dc3c87d49a0e1bf7990897745e8f00e8c9e234584897441d9d"
   },
   {
     "name": "con_dex_helper",
