@@ -791,6 +791,8 @@ def test_registration_validates_reward_recipient_and_refunds_the_fee(client, rew
     record = validators.register(reward_key=reward_key, signer=CANDIDATE)
     recipient = reward_key or CANDIDATE
     assert record["reward_key"] == recipient
+    assert record["bond"] == record["registration_bond"] == 1000
+    assert record["total_bond"] == 0
     assert currency.balance_of(address=CANDIDATE) == balance - 1000
     before_refund = currency.balance_of(address=recipient)
     validators.unregister(signer=CANDIDATE)

@@ -282,6 +282,29 @@ def test_completed_partial_work_is_restartable_and_failed_final_payment_is_atomi
     reopened.close()
 
 
+def test_finishing_on_the_last_step_leaves_the_next_slash_queued(chain):
+    client, currency, validators = chain
+    _bond(currency, validators)
+    validators.delegate(validator=NODE, amount=4, signer=DELEGATOR)
+    validators.undelegate(validator=NODE, amount=1, signer=DELEGATOR)
+    first = _evidence(validators)["slash_result"]["job_id"]
+    second = _evidence(validators, evidence_id="second")["slash_result"]["job_id"]
+    penalties = client.get_contract_proxy("validator_penalties")
+
+    # One pending unbond takes six steps through collection, allocation and payout.
+    progress = penalties.process_pending_slashes(max_work=6, signer="__penalty_driver__")
+    assert progress == {"processed": 6, "completed": 1, "head": second, "pending_jobs": 1}
+    assert client.raw_driver.get("validator_penalties.pending_head") == second
+    assert penalties.get_pending_slash_job(job_id=second)["status"] == "queued"
+    job = penalties.get_pending_slash_job(job_id=first)
+    assert job["self_bond_slashed"] == Decimal("0.1")
+    assert job["delegated_slashed"] == Decimal("0.15")
+    assert job["pending_unbond_slashed"] == Decimal("0.05")
+
+    assert _drain(client, validators) == 1
+    assert penalties.get_pending_slash_job(job_id=second)["slash_amount"] == Decimal("0.285")
+
+
 def test_one_work_budget_is_shared_by_multiple_jobs(chain):
     client, currency, validators = chain
     _bond(currency, validators)
