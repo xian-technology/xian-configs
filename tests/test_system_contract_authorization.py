@@ -110,6 +110,8 @@ def test_invalid_foundation_rotation_preserves_withdrawal_and_rotation(
 
     foundation.withdraw(amount=5, signer="founder")
     foundation.change_owner(vk=NODE1, signer="founder")
+    with pytest.raises(AssertionError, match="Cannot send negative balances!"):
+        foundation.withdraw(amount=0, signer=NODE1)
     with pytest.raises(AssertionError, match="Not owner"):
         foundation.withdraw(amount=1, signer=NODE1)
     with pytest.raises(AssertionError, match="pending owner"):
@@ -124,6 +126,23 @@ def test_invalid_foundation_rotation_preserves_withdrawal_and_rotation(
     foundation.withdraw(amount=15, signer=NODE1)
     assert currency.balance_of(address="foundation") == 0
     assert currency.balance_of(address=NODE1) == 15
+
+
+def test_rejected_foundation_nominations_preserve_pending_owner(client):
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
+    foundation = submit_contract(client, "foundation", "foundation.s.py", {"vk": NODE1})
+    assert foundation.change_owner(vk=NODE2, signer=NODE1) == NODE2
+
+    with pytest.raises(AssertionError, match="Not owner"):
+        foundation.change_owner(vk=NODE3, signer=NODE3)
+    with pytest.raises(AssertionError, match="New owner must differ"):
+        foundation.change_owner(vk=NODE1, signer=NODE1)
+    with pytest.raises(AssertionError, match="reserved storage separator"):
+        foundation.change_owner(vk="bad:account", signer=NODE1)
+
+    assert foundation.get_pending_owner() == NODE2
+    assert foundation.accept_ownership(signer=NODE2) == NODE2
+    assert foundation.get_pending_owner() is None
 
 
 @pytest.mark.parametrize("network", ["local", "local-matrict"])
