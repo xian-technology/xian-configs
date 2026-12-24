@@ -16,8 +16,8 @@ def withdraw(amount: decimal):
 @export
 def change_owner(vk: str):
     assert ctx.caller == owner.get(), 'Not owner!'
-    vk = currency.validate_account(vk)
-    assert vk != owner.get(), 'New owner must differ from the current owner.'
+    assert vk != ctx.caller, 'New owner must differ from the current owner.'
+    currency.validate_account(vk)
     pending_owner.set(vk)
     return vk
 
