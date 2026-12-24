@@ -1720,7 +1720,7 @@ def propose_vote(type_of_vote: str, arg: Any):
         "no_weight": 0,
         "type": type_of_vote,
         "arg": arg,
-        "voters": [ctx.caller],
+        "proposer": ctx.caller,
         "finalized": False,
         "status": STATUS_PENDING,
         "created_at": now,
@@ -1756,7 +1756,7 @@ def vote(proposal_id: int, vote: str):
     assert current_vote["finalized"] == False, "Proposal already finalized."
     assert now < current_vote["expiry"], "Proposal expired."
     assert vote in ["yes", "no"], "Invalid vote."
-    assert ctx.caller not in current_vote["voters"], "Already voted."
+    assert vote_records[proposal_id, ctx.caller] is None, "Already voted."
 
     voter_weight = vote_weights[proposal_id, ctx.caller]
     assert voter_weight > 0, "Not eligible to vote on this proposal."
@@ -1768,7 +1768,6 @@ def vote(proposal_id: int, vote: str):
     else:
         current_vote["no_weight"] += voter_weight
 
-    current_vote["voters"].append(ctx.caller)
     votes[proposal_id] = current_vote
 
     store_vote_record(proposal_id, ctx.caller, vote, voter_weight, current_vote)

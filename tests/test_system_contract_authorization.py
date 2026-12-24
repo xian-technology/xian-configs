@@ -1068,6 +1068,52 @@ def test_vote_returns_the_finalized_proposal_record(client):
     assert result["finalized"] is True
 
 
+def test_validator_vote_cost_does_not_grow_with_earlier_votes(client):
+    nodes = [f"{index:02x}" * 32 for index in range(1, 14)]
+    _, validators = _deploy_validators(
+        client, {"genesis_nodes": nodes, "max_validators": len(nodes)}
+    )
+    proposal = validators.propose_vote(
+        type_of_vote="topic_vote", arg={"topic": "x"}, signer=nodes[0]
+    )
+    assert proposal["proposer"] == nodes[0]
+
+    # Eleven of thirteen approve: these nine votes stay below the threshold.
+    votes = [
+        validators.vote(
+            proposal_id=1,
+            vote="yes",
+            signer=node,
+            metering=True,
+            chi=200_000,
+            return_full_output=True,
+        )
+        for node in nodes[1:10]
+    ]
+
+    assert [vote["status_code"] for vote in votes] == [0] * 9
+    assert len({vote["chi_used"] for vote in votes}) == 1
+    record = validators.get_vote(proposal_id=1)
+    assert (record["status"], record["yes"]) == ("pending", 10)
+
+
+@pytest.mark.parametrize("voter", [NODE1, NODE2])
+@pytest.mark.parametrize("choice", ["yes", "no"])
+def test_validator_can_vote_only_once_on_a_proposal(client, voter, choice):
+    _, validators = _deploy_validators(
+        client, {"genesis_nodes": [NODE1, NODE2, NODE3, "d5" * 32, "e6" * 32]}
+    )
+    # Proposing is the proposer's vote.
+    validators.propose_vote(type_of_vote="topic_vote", arg={"topic": "x"}, signer=NODE1)
+    validators.vote(proposal_id=1, vote="yes", signer=NODE2)
+    before = validators.get_vote(proposal_id=1)
+
+    with pytest.raises(AssertionError, match="Already voted"):
+        validators.vote(proposal_id=1, vote=choice, signer=voter)
+
+    assert validators.get_vote(proposal_id=1) == before
+
+
 def test_add_member_proposal_is_rejected_when_candidate_was_jailed(client):
     _, validators = _deploy_validators(client, {"genesis_nodes": [NODE1, NODE2]})
     _fund_candidate(client)
