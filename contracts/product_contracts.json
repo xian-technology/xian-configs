@@ -27,12 +27,12 @@
     "name": "con_dao_power",
     "bundle": "xian-dao/contract-bundle.json",
     "version": "0.1.0",
-    "sha256": "c766038bbacb609780c2816a6dfbeba795d6ba152c32799a9c41213b01f293b7"
+    "sha256": "9d3ac9a7088443074938f9cadd44420a866de51e77b067b62b10e405a73e0f96"
   },
   {
     "name": "con_dao_factory",
     "bundle": "xian-dao/contract-bundle.json",
     "version": "0.1.0",
-    "sha256": "16e9d4a707715d41b2ea155dad409772048ae2ca02a4774b3d119afefb1b09a6"
+    "sha256": "134e86caafb8b7054aa9bbac82b3579a71033ce2551e8c7391989cd8a1a02ca7"
   }
 ]
