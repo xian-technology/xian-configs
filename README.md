@@ -1,99 +1,122 @@
 # xian-configs
 
-`xian-configs` is the canonical repository for Xian network definitions and
-committed chain assets. The CLI, stack and deployment tools read its network
-manifests and contract bundles to build a reproducible genesis.
+[![CI](https://github.com/xian-technology/xian-configs/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-configs/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-This repo is network-first and asset-centric. It does not contain node
-runtime behavior, image build definitions, or operator command surfaces.
+`xian-configs` holds the definitions of the Xian networks: one manifest per
+network, and the contracts and allocations that make up its genesis. The CLI, the
+stack and the deployment tools build a reproducible genesis from these files.
+
+The repo contains data. Node behavior, image builds and operator commands live in
+the repos that read it.
+
+## Overview
+
+```mermaid
+flowchart LR
+  Manifest["networks/&lt;name&gt;/manifest.json"] --> CLI["xian-cli resolves and validates"]
+  Bundle["contracts/contracts_&lt;bundle&gt;.json and sources"] --> CLI
+  CLI --> Runtime["xian-stack or xian-deploy runs the node"]
+  Runtime --> Chain["Configured Xian chain"]
+  Chain --> Apps["Wallets, sites and SDK apps"]
+```
+
+| Asset | Location | What it answers |
+| --- | --- | --- |
+| Network manifest | `networks/<name>/manifest.json` | which chain, its chain ID, fee policy, genesis bundle and release inputs |
+| Contract bundle | `contracts/contracts_<bundle>.json` | which contracts are in genesis, in which order and with which arguments |
+| Contract sources | `contracts/*.s.py` | the code of the genesis contracts |
+| Mainnet allocations | `contracts/mainnet_allocations.json` | the XIAN balances of mainnet's genesis |
+
+Genesis is rendered from the bundle; no genesis file is stored here.
+
+There are two networks and three bundles:
+
+- **`local`** (`xian-local-1`) serves the single-node dev node and localnets. The
+  `local-matrict` bundle adds the experimental native private pool to a fresh
+  strict test network.
+- **`mainnet`** (`xian-mainnet-1`) is a draft for rehearsals. The manifest lists
+  what must be decided before it is final, under
+  `genesis_build.finalization_required`.
+
+### Products in genesis
+
+Every bundle deploys the nameservice, the DEX and the two contracts behind DAOs,
+so that nobody can take these names first. Their own repos develop them;
+`contracts/product_contracts.json` pins the copies here. Other products, such as
+the NFT marketplace and the stable protocol, are installed on a running network
+by their own repos.
 
 ## Quick Start
 
-Use this repo to:
+You need [uv](https://docs.astral.sh/uv/) and a sibling checkout of
+[`xian-cli`](https://github.com/xian-technology/xian-cli) with its own sibling
+repos.
 
-- define or review a network manifest under `networks/`
-- maintain committed contract assets under `contracts/`
+```bash
+uv run --project ../xian-cli python ./scripts/validate-manifests.py
+```
 
-Validate manifests and contract assets locally:
+To see a network in action, start a localnet with
+[`xian-cli`](https://github.com/xian-technology/xian-cli#local-networks) or
+[`xian-stack`](https://github.com/xian-technology/xian-stack#quick-start). Both
+read the `local` manifest.
+
+## Changing Assets
+
+| Change | What to do |
+| --- | --- |
+| Network parameters | edit `networks/<name>/manifest.json`; see the [network notes](networks/README.md) |
+| System contracts | edit the source under `contracts/`; see the [contract notes](contracts/README.md) |
+| Nameservice, DEX or DAO contracts | change them in their own repo, then run `scripts/sync-product-contracts.py` |
+| Mainnet balances | edit `contracts/mainnet_allocations.json`, then run `scripts/sync-mainnet-allocations.py` |
+| Token factory templates | edit `contracts/templates/`, then run `scripts/generate_token_factory_artifacts.py` |
+
+Validate after each change. Once a network's genesis is final, its copies stay as
+they are.
+
+## Principles
+
+- **Network first.** This repo describes networks and committed chain assets, not
+  node runtime behavior or image builds.
+- **Only what genesis needs.** A contract belongs here when it is part of a
+  network's genesis. Products that are installed later keep their bundles,
+  bootstrap scripts and tests in their own repos.
+- **Explicit manifests.** Anything a network depends on is visible in a committed
+  file, not inferred at deploy time.
+
+## Key Directories
+
+- `networks/` — the manifests of the `local` and `mainnet` networks
+- `contracts/` — genesis bundles, contract sources, product pins and allocations
+- `contracts/templates/` — source templates for token-factory children
+- `scripts/` — validation, and the sync tools for products and allocations
+- `tests/` — genesis builds, system contract behavior and launch policy
+- `docs/` — architecture, backlog and notes on privacy and validator delegation
+
+## Validation
 
 ```bash
 uv run --project ../xian-cli python ./scripts/validate-manifests.py
 uv run --project ../xian-cli --group dev python -m pytest -q tests
 ```
 
-## Asset Model
-
-`xian-configs` is intentionally data-heavy. It describes the assets that
-other repos consume; it does not run nodes or build images itself.
-
-| Asset type | Location | What it answers | Primary consumers |
-| --- | --- | --- | --- |
-| Network manifest | `networks/<name>/manifest.json` | Which chain exists, what its chain ID is, which genesis and release inputs it uses | `xian-cli`, `xian-deploy`, `xian-stack` |
-| Genesis and built-ins | `contracts/`, network assets | Which contracts are part of canonical committed chain state | `xian-abci`, `xian-cli` |
-
-The usual flow is:
-
-```mermaid
-flowchart LR
-  Asset["xian-configs asset"] --> CLI["xian-cli resolves and validates"]
-  CLI --> Runtime["xian-stack or xian-deploy performs core runtime work"]
-  Runtime --> Chain["Configured Xian chain"]
-  Chain --> Apps["xian-py and xian-js apps"]
-```
-
-Post-genesis products such as the DEX, NFT marketplace, stable protocol, and
-reference SDK workflows live in their owning repos. They may consume a running
-network created from this repo, but they are not part of this network catalog.
-
-## Principles
-
-- **Network-first.** This repo describes networks and committed chain
-  assets, not node runtime behavior or image builds.
-- **Products are repo-owned.** Post-genesis products and SDK examples are not
-  described in this repo. Their owning repos keep their contract bundles,
-  bootstrap scripts, app code, and tests.
-- **Committed assets only when canonical.** Contract assets belong here when
-  they are part of a canonical network or system-level generated asset. General
-  runtime code and product bootstrap code live in the owning repos.
-- **Explicit manifests, no implicit setup.** Anything a network depends on
-  should be visible in a committed manifest, not inferred at deploy time.
-
-## Key Directories
-
-- `networks/` — manifests and genesis files for the canonical networks:
-  `local/` (development and localnets) and `mainnet/`.
-- `contracts/` — canonical contract manifests and source assets referenced by
-  the networks above.
-- `contracts/templates/` — source templates used to generate reusable contract
-  assets such as token-factory children.
-- `scripts/` — validation helpers for manifests, generated system
-  assets, and contract bundles.
-- `docs/` — repo-local architecture, backlog, and packaging notes.
-
-## Main Consumers
-
-- `xian-cli` — network packaging, contract-bundle validation, and
-  generic client automation
-- `xian-stack` — runtime images and native localnets; node images
-  consume only core network assets from this repo
-- `xian-deploy` — remote host deployment
-
-## Validation
-
-```bash
-uv run --project ../xian-cli    python ./scripts/validate-manifests.py
-```
-
 The script validates manifest schemas, cross-references, generated system
-artifacts, and committed network contract assets.
-The tests build each network's genesis from its declared bundle, check the
-staged VM profiles, and exercise system contract authorization.
+artifacts and committed contract assets. The tests build each network's genesis
+from its declared bundle, check the staged VM profiles, and exercise system
+contract authorization.
 
 ## Related Docs
 
-- [AGENTS.md](AGENTS.md) — repo-specific guidance for AI agents and contributors
+- [AGENTS.md](AGENTS.md) — guidance for AI agents and contributors
+- [networks/README.md](networks/README.md) — manifest rules and the mainnet draft
+- [contracts/README.md](contracts/README.md) — bundles, system contracts and account keys
 - [docs/README.md](docs/README.md) — index of internal docs
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — major components and dependency direction
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components and dependency direction
 - [docs/BACKLOG.md](docs/BACKLOG.md) — open work and follow-ups
-- [docs/PRIVACY_NETWORK_PACKAGING.md](docs/PRIVACY_NETWORK_PACKAGING.md) — local-only native private payment bundle and archival replay
+- [docs/PRIVACY_NETWORK_PACKAGING.md](docs/PRIVACY_NETWORK_PACKAGING.md) — local-only private payment bundle
 - [docs/VALIDATOR_DELEGATION.md](docs/VALIDATOR_DELEGATION.md) — validator delegation manifest model
+
+## License
+
+MIT, see [LICENSE](LICENSE).

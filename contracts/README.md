@@ -1,7 +1,23 @@
 # Contracts
 
 ## Purpose
-- This folder contains canonical contract sources used by the Xian stack.
+The canonical source of every contract that a Xian network deploys at genesis, and the
+bundles that select and configure them.
+
+## Contents
+
+- `currency.s.py`, `foundation.s.py`, `rewards.s.py`, `chi_cost.s.py` — XIAN, foundation funds,
+  rewards and the price of chi
+- `validators.s.py`, `validator_penalties.s.py`, `governance.s.py`, `dao.s.py` — membership,
+  penalties, proposals and the treasury
+- `token_factory.s.py` — creates tokens; built from [templates/](templates/README.md)
+- `time_checkpoints.s.py` — trusted block times for other contracts
+- `con_nameservice.s.py`, `con_pairs.s.py`, `con_dex.s.py`, `con_dex_helper.s.py`,
+  `con_dao_power.s.py`, `con_dao_factory.s.py` — copies of product contracts
+- `con_native_shielded_pool.s.py` — private payments, only in the `local-matrict` bundle
+- `contracts_*.json` — the genesis bundles
+- `product_contracts.json`, `mainnet_allocations.json` — pins of the copies, and the draft
+  mainnet balances
 
 ## Notes
 - Treat these as committed shared fixtures, not ad hoc local experiments.
