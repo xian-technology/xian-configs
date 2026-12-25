@@ -611,10 +611,12 @@ def total_bonded(account: str):
     return self_bond[account] + total_delegated[account]
 
 
-def can_accept_delegation(account: str):
-    if is_jailed(account):
-        return False
+def is_registered(account: str):
     return statuses[account] in [STATUS_PENDING, STATUS_ACTIVE, STATUS_APPROVED]
+
+
+def can_accept_delegation(account: str):
+    return is_registered(account) and not is_jailed(account)
 
 
 def scaled_units(value: Any):
@@ -2329,9 +2331,10 @@ def unregister():
 def bond_self(amount: decimal):
     require_no_pending_slash(ctx.caller)
     assert amount > 0, "Bond amount <= 0"
-    # A validator jailed for downtime may top up its own bond to re-enter.
-    assert (
-        can_accept_delegation(ctx.caller) or jail_reasons[ctx.caller] == "downtime"
+    # A validator jailed for downtime may top up its own bond to re-enter,
+    # but not after it left: its stake was already released.
+    assert is_registered(ctx.caller) and (
+        not is_jailed(ctx.caller) or jail_reasons[ctx.caller] == "downtime"
     ), "Bonding closed."
 
     currency.transfer_from(

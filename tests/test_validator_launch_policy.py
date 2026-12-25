@@ -340,6 +340,40 @@ def test_unjailing_a_withdrawn_validator_does_not_restore_its_registration(clien
     assert validators.get_validator(account=NODE1)["status"] == "pending"
 
 
+@pytest.mark.parametrize("exit_by", ["withdrawal", "removal vote"])
+def test_a_downtime_jail_takes_no_stake_after_the_exit(client, exit_by):
+    currency, validators = _deploy(
+        client,
+        genesis_nodes=[NODE1, NODE2, "c3" * 32, "d4" * 32],
+        downtime_jail_blocks=1,
+    )
+    currency.transfer(amount=20, to=NODE1, signer="founder")
+    currency.approve(amount=20, to="validators", signer=NODE1)
+    validators.record_liveness(
+        absent=[NODE1], signer="__liveness_driver__", environment={"block_num": 1}
+    )
+    # Before the exit the validator may top up its bond to return.
+    validators.bond_self(amount=10, signer=NODE1)
+    if exit_by == "withdrawal":
+        validators.unregister(signer=NODE1)
+    else:
+        validators.propose_vote(type_of_vote="remove_member", arg=NODE1, signer=NODE2)
+        for voter in ("c3" * 32, "d4" * 32):
+            validators.vote(proposal_id=1, vote="yes", signer=voter)
+    balance = currency.balance_of(address=NODE1)
+
+    with pytest.raises(AssertionError, match="Bonding closed"):
+        validators.bond_self(amount=10, signer=NODE1)
+    currency.approve(amount=10, to="validators", signer="founder")
+    with pytest.raises(AssertionError, match="Closed"):
+        validators.delegate(validator=NODE1, amount=10, signer="founder")
+
+    record = validators.get_validator(account=NODE1)
+    assert record["status"] in ("withdrawn", "removed")
+    assert record["self_bond"] == 0
+    assert currency.balance_of(address=NODE1) == balance
+
+
 @pytest.mark.parametrize("power_mode", ["equal", "requested", "stake_weighted"])
 @pytest.mark.parametrize("stake_order", ["increasing", "decreasing", "equal"])
 def test_full_pool_deciding_vote_and_rebalance_fit_the_transaction_chi_cap(
