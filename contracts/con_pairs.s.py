@@ -361,6 +361,15 @@ def safeTransferFromPair(pair: int, token: str, to: str, value: decimal):
 	return False
 
 
+def pay_from_pair(pair: int, token: str, to: str, value: decimal):
+	# Measured around this one transfer: only the token's own code runs in between,
+	# so the other token of the pair cannot make its receiver look short-changed.
+	t = load_token(token)
+	balance_before = t.balance_of(to) or 0
+	safeTransferFromPair(pair, token, to, value)
+	return (t.balance_of(to) or 0) - balance_before
+
+
 def safeTransferFromPairToPair(pair: int, token: str, to: int, value: decimal):
 	locked_assert(value >= 0 and value <= MAXIMUM_BALANCE, 'p2p Invalid value!')
 
@@ -484,12 +493,15 @@ def getPoolSnapshot(pair: int):
 	token0 = pairs[pair, "token0"]
 	if not token0:
 		return None
+	reserve0 = pairs[pair, "reserve0"]
+	reserve1 = pairs[pair, "reserve1"]
 	return {
 		"token0": token0,
 		"token1": pairs[pair, "token1"],
-		"reserve0": pairs[pair, "reserve0"],
-		"reserve1": pairs[pair, "reserve1"],
-		"totalSupply": pairs[pair, "totalSupply"],
+		"reserve0": reserve0,
+		"reserve1": reserve1,
+		# The supply that a deposit or withdrawal is shared by, after the protocol fee.
+		"totalSupply": pairs[pair, "totalSupply"] + pending_fee_liquidity(pair, reserve0, reserve1),
 		"blockTimestampLast": pairs[pair, "blockTimestampLast"],
 		"creationTime": pairs[pair, "creationTime"],
 	}
@@ -507,27 +519,27 @@ def internal_update(pair: int, balance0: decimal, balance1: decimal):
 	Sync({"pair":pair,"reserve0":balance0,"reserve1":balance1})
 #emit
 
+# What the protocol earned since the last deposit or withdrawal, in new liquidity.
+# Without the fee, kLast is 0 or belongs to an earlier epoch.
+def pending_fee_liquidity(pair: int, reserve0: decimal, reserve1: decimal):
+	kLast = pairs[pair, "kLast"]
+	if kLast == 0 or pairs[pair, "feeEpoch"] != fee_epoch.get():
+		return 0
+	rootK = sqrt(reserve0 * reserve1)
+	rootKLast = sqrt(kLast)
+	if rootK <= rootKLast:
+		return 0
+	return pairs[pair, "totalSupply"] * (rootK - rootKLast) / (rootK * 5 + rootKLast)
+
 def internal_mintFee(pair: int, reserve0: decimal, reserve1: decimal):
-	feeOn = feeTo.get() != False
+	liquidity = pending_fee_liquidity(pair, reserve0, reserve1)
+	if liquidity > 0:
+		internal_mint(pair, feeTo.get(), liquidity)
 	epoch = fee_epoch.get()
 	if pairs[pair, "feeEpoch"] != epoch:
 		pairs[pair, "feeEpoch"] = epoch
-		pairs[pair, "kLast"] = reserve0 * reserve1 if feeOn else 0.0
-		return feeOn
-	kLast = pairs[pair, "kLast"]
-	if (feeOn):
-		if (kLast != 0):
-			rootK = sqrt(reserve0 * reserve1)
-			rootKLast = sqrt(kLast)
-			if (rootK > rootKLast):
-				numerator = pairs[pair, "totalSupply"] * (rootK - rootKLast)
-				denominator = rootK * 5 + rootKLast
-				liquidity = numerator / denominator
-				if (liquidity > 0):
-					internal_mint(pair, feeTo.get(), liquidity)
-	elif(kLast != 0): 
 		pairs[pair, "kLast"] = 0.0
-	return feeOn
+	return feeTo.get() != False
 
 def internal_burn(pair: int, src: str, value: decimal):
 	pairs[pair, "totalSupply"] = pairs[pair, "totalSupply"] - value
@@ -556,16 +568,17 @@ def swap_impl(pair: int, amount0Out: decimal, amount1Out: decimal, to: Any, fee_
 	locked_assert(amount0Out > 0 or amount1Out > 0, 'SNAKX: INSUFFICIENT_OUTPUT_AMOUNT')
 	locked_assert(amount0Out < reserve0 and amount1Out < reserve1, 'SNAKX: INSUFFICIENT_LIQUIDITY')
 	
+	received0 = received1 = 0
 	if amount0Out > 0:
 		if to_pair:
 			safeTransferFromPairToPair(pair, token0, to, amount0Out)
 		else:
-			safeTransferFromPair(pair, token0, to, amount0Out)
+			received0 = pay_from_pair(pair, token0, to, amount0Out)
 	if amount1Out > 0:
 		if to_pair:
 			safeTransferFromPairToPair(pair, token1, to, amount1Out)
 		else:
-			safeTransferFromPair(pair, token1, to, amount1Out)
+			received1 = pay_from_pair(pair, token1, to, amount1Out)
 	balance0 = pairs[pair, "balance0"]
 	balance1 = pairs[pair, "balance1"]
 	amount0In = balance0 - (reserve0 - amount0Out) if balance0 > reserve0 - amount0Out else 0
@@ -586,6 +599,7 @@ def swap_impl(pair: int, amount0Out: decimal, amount1Out: decimal, to: Any, fee_
 		"to": to})
 		
 	LOCK.set(False)
+	return received0, received1
 
 #noreentry
 @export
@@ -683,7 +697,7 @@ def swapToPair(pair: int, amount0Out: decimal, amount1Out: decimal, to: int):
 @export
 def routerSwap(pair: int, amount0Out: decimal, amount1Out: decimal, to: str, fee_bps: int):
 	assert ctx.caller == DEX_ROUTER, "SNAKX: FORBIDDEN"
-	swap_impl(pair, amount0Out, amount1Out, to, fee_bps, False)
+	return swap_impl(pair, amount0Out, amount1Out, to, fee_bps, False)
 
 
 @export
