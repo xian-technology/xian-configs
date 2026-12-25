@@ -1111,7 +1111,12 @@ def test_validator_vote_cost_does_not_grow_with_earlier_votes(client):
     ]
 
     assert [vote["status_code"] for vote in votes] == [0] * 9
-    assert len({vote["chi_used"] for vote in votes}) == 1
+    # Raw cost, in thousandths of a chi: whole chi would hide growth or, next to
+    # a rounding boundary, show some that is not there.
+    costs = [vote["contract_costs"]["validators"] for vote in votes]
+    assert len(set(costs[:-1])) == 1
+    # The last vote stores a count of 10, one digit more than the others.
+    assert 0 <= costs[-1] - costs[0] < 1_000
     record = validators.get_vote(proposal_id=1)
     assert (record["status"], record["yes"]) == ("pending", 10)
 
