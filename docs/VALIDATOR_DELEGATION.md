@@ -152,7 +152,7 @@ Required state keys:
 - `requested_power[validator] -> int`
 - `reward_keys[validator] -> str`
 - `commission_bps[validator] -> int`
-- `registration_bonds[validator] -> decimal`
+- `holdings[validator] -> decimal` (the registration bond)
 - `self_bond[validator] -> decimal`
 - `total_delegated[validator] -> decimal` (tokens of the delegation pool)
 - `total_shares[validator] -> decimal` (shares owning those tokens)
@@ -180,8 +180,7 @@ Required state keys:
 - `last_unjailed_at[validator] -> datetime | None`
 - `config[<name>] -> value`
 
-`holdings` in the existing contract represents the registration bond and should
-remain distinct from validator self-bond used for delegation math.
+`holdings` stays distinct from the validator self-bond used for delegation math.
 
 ## Validator Lifecycle
 
@@ -708,7 +707,8 @@ Governance vote types should eventually include:
 - `active_validators` contains no duplicates and is never empty.
 - `0 < powers[v] <= 10^12` for active validators, and their sum stays within
   `MAX_TOTAL_VOTING_POWER`.
-- Every active validator has `status == active`.
+- Every active validator has `status == active`, or `leaving` once it announced
+  its exit.
 - No jailed validator appears in `active_validators`.
 - `powers[v] == 0` for inactive validators.
 - `self_bond[v] >= 0`.
@@ -721,7 +721,8 @@ Governance vote types should eventually include:
   without shares has no tokens (a fully slashed pool can have shares and no
   tokens).
 - `currency.balances:validators` equals the registration bonds, self bonds,
-  pool tokens, unclaimed pending unbonds and `reward_pool`s.
+  pool tokens, unclaimed pending unbonds and `reward_pool`s, plus what
+  unfinished penalties already deducted and still have to pay out.
 - `reward_pool[v]` is at least the sum of its delegators' pending rewards.
 - If `status in {left, removed, withdrawn}`, then `self_bond[v] == 0`.
 - Reward distribution must conserve value exactly.
