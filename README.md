@@ -70,7 +70,7 @@ read the `local` manifest.
 | System contracts | edit the source under `contracts/`; see the [contract notes](contracts/README.md) |
 | Nameservice, DEX or DAO contracts | change them in their own repo, then run `scripts/sync-product-contracts.py` |
 | Mainnet balances | edit `contracts/mainnet_allocations.json`, then run `scripts/sync-mainnet-allocations.py` |
-| Token factory templates | edit `contracts/templates/`, then run `scripts/generate_token_factory_artifacts.py` |
+| Token factory templates | edit `contracts/templates/`, then run `scripts/generate_token_factory_artifacts.py --write` |
 
 Validate after each change. Once a network's genesis is final, its copies stay as
 they are.

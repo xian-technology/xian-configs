@@ -11,7 +11,7 @@ Helpers that generate and validate the committed network assets.
   from the sibling checkouts `xian-contracts`, `xian-dex` and `xian-dao` and
   updates their pins in `contracts/product_contracts.json`. `--check` only
   reports outdated copies.
-- `generate_token_factory_artifacts.py` builds `token_factory.s.py` from the
+- `generate_token_factory_artifacts.py --write` builds `token_factory.s.py` from the
   [templates](../contracts/templates/README.md). `--check` only verifies it.
 - `sync-mainnet-allocations.py` copies the accepted mainnet allocation source
   from `contracts/mainnet_allocations.json` into the mainnet contract bundle.
