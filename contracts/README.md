@@ -52,7 +52,7 @@ bundles that select and configure them.
   roles of `local_founder_account` to its own founder.
 - The draft mainnet bundle names the foundation owner as nameservice manager and
   DEX owner, and keeps name registration closed. Both accounts can hand their
-  role over later. The last validation before mainnet requires a
+  role over later, and the successor has to accept it. The last validation before mainnet requires a
   custody record or deployed code for each of them.
 - `con_dao_power` and `con_dao_factory` have no manager. The bundles fix how long
   unlocked voting tokens stay in the contract: three days, for every DAO of the
