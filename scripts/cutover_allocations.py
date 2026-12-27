@@ -174,29 +174,39 @@ def _left_report(holders: dict, left: dict[str, str], empty: int) -> dict[str, A
     return totals | {"empty": empty} | entries
 
 
+def _group(funded: dict, records: dict, options: dict) -> tuple[dict, ...]:
+    """The holders by what they get, each sorted: a reason to leave them out, too little
+    to carry over, a record already, or a listing."""
+    left, ignored, registered, listed = {}, {}, {}, {}
+    for address, held in sorted(funded.items()):
+        if kind := reason_to_leave(address):
+            left[address] = kind
+        elif held["XIAN"] < options["minimum"] and held["USDC"] < options["minimum_usdc"]:
+            ignored[address] = held
+        else:
+            (registered if address in records else listed)[address] = held
+    return left, ignored, registered, listed
+
+
+def _sums(holders: dict) -> dict[str, Any]:
+    totals = {asset.lower(): text(_total(holders, asset)) for asset in ASSETS}
+    return {"addresses": len(holders)} | totals
+
+
 def convert(source: dict, holders: dict, shares: dict, records: dict, options: dict) -> dict:
     """The four output documents by file name."""
     minimum, transition_chi = options["minimum"], options["transition_chi"]
-    minimum_usdc = options["minimum_usdc"]
     cost = _upgrade_cost(transition_chi, options["chi_per_xian"], minimum)
     funded = {address: held for address, held in holders.items() if any(held.values())}
-    left = {a: kind for a in funded if (kind := reason_to_leave(a))}
-    usable = {address: funded[address] for address in sorted(funded.keys() - left.keys())}
-    ignored = {
-        address: held
-        for address, held in usable.items()
-        if held["XIAN"] < minimum and held["USDC"] < minimum_usdc
-    }
-    carried = {address: held for address, held in usable.items() if address not in ignored}
+    left, ignored, registered, listed = _group(funded, records, options)
+    carried = dict(sorted((registered | listed).items()))
     bridge = _check_bridge(options["bridge"], holders, carried)
-    registered = {address: carried[address] for address in carried if address in records}
-    listed = {address: carried[address] for address in carried if address not in records}
     missing = {a: minimum - held["XIAN"] for a, held in listed.items() if held["XIAN"] < minimum}
     paid = {a: held["XIAN"] + missing.get(a, 0) for a, held in carried.items()}
     balances = _pay(shares, {address: amount for address, amount in paid.items() if amount})
     top_up = {"addresses": len(missing), "xian": text(sum(missing.values()))}
-    small = {"addresses": len(ignored)} | {a.lower(): text(_total(ignored, a)) for a in ASSETS}
-    rule = {"minimum_xian": text(minimum), "minimum_usdc": text(minimum_usdc)}
+    small = _sums(ignored)
+    rule = {"minimum_xian": text(minimum), "minimum_usdc": text(options["minimum_usdc"])}
     policy = {"version": 2, "transition_chi": transition_chi}
     if listed:
         policy["enrollment_open"] = True
@@ -231,23 +241,13 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
         },
         "report": {
             "source": source,
-            "snapshot": {
-                "sha256": options["sha256"],
-                "addresses": len(holders),
-                **{asset.lower(): text(_total(holders, asset)) for asset in ASSETS},
-            },
+            "snapshot": {"sha256": options["sha256"]} | _sums(holders),
             "rule": rule,
-            "listed": {
-                "addresses": len(listed),
-                **{asset.lower(): text(_total(listed, asset)) for asset in ASSETS},
-                "usdc_only": sum(not held["XIAN"] for held in listed.values()),
-            },
+            "listed": _sums(listed)
+            | {"usdc_only": sum(not held["XIAN"] for held in listed.values())},
             "top_up": top_up,
             "ignored": small,
-            "with_record": {
-                "addresses": len(registered),
-                **{asset.lower(): text(_total(registered, asset)) for asset in ASSETS},
-            },
+            "with_record": _sums(registered),
             "not_carried": _left_report(holders, left, len(holders) - len(funded)),
             "bridge": bridge,
             "upgrade": {
