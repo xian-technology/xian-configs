@@ -428,32 +428,17 @@ def validate_contract_bundles() -> None:
         )
 
         if bundle_name == "mainnet":
-            if genesis_nodes != [CANONICAL_MAINNET_BOOTSTRAP_VALIDATOR]:
-                raise SystemExit(
-                    "canonical mainnet must start from the one accepted "
-                    f"bootstrap validator in {bundle_path}"
-                )
             validate_explicit_genesis_key_maps(
                 label="canonical mainnet",
                 constructor_args=constructor_args,
                 genesis_nodes=genesis_nodes,
                 bundle_path=bundle_path,
             )
-            governance_args = validate_governance_config(
+            validate_governance_config(
                 label="canonical mainnet",
                 contracts=contracts,
                 bundle_path=bundle_path,
             )
-            if (
-                governance_args["approval_threshold_numerator"] != 1
-                or governance_args["approval_threshold_denominator"] != 1
-                or governance_args["emergency_threshold_numerator"] != 1
-                or governance_args["emergency_threshold_denominator"] != 1
-            ):
-                raise SystemExit(
-                    "canonical mainnet one-validator bootstrap governance must "
-                    f"start at 1/1 thresholds in {bundle_path}"
-                )
             expected_validator_policy = {
                 **MAINNET_ROSTER_POLICY,
                 "selection_mode": "manual",
@@ -731,12 +716,28 @@ def _validate_draft_release(
         )
 
 
+def _validate_draft_bundle() -> None:
+    """The draft runs one known validator, so every vote needs its whole weight."""
+    path = REPO_ROOT / "contracts" / "contracts_mainnet.json"
+    contracts = json.loads(path.read_text(encoding="utf-8"))["contracts"]
+    roster, governance = (
+        find_contract(contracts, name, bundle_path=path)["constructor_args"]
+        for name in ("validators", "governance")
+    )
+    if roster["genesis_nodes"] != [CANONICAL_MAINNET_BOOTSTRAP_VALIDATOR]:
+        raise SystemExit(f"draft mainnet must start from the one accepted bootstrap validator in {path}")
+    for level in ("approval", "emergency"):
+        if any(governance[f"{level}_threshold_{part}"] != 1 for part in ("numerator", "denominator")):
+            raise SystemExit(f"draft mainnet governance must start at 1/1 thresholds in {path}")
+
+
 def _validate_runtime_release(
     manifest_path: Path, manifest: dict, *, network: str
 ) -> None:
     _validate_malachite_release(manifest_path, manifest, network=network)
     if (manifest.get("genesis_build") or {}).get("status") == "draft-rehearsal":
         _validate_draft_release(manifest_path, manifest, network=network)
+        _validate_draft_bundle()
     else:
         _validate_registry_release(manifest_path, manifest, network=network)
 

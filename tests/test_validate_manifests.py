@@ -246,6 +246,38 @@ def test_draft_release_finalization_cannot_omit_release_and_image_pins(
 
 
 @pytest.mark.parametrize(
+    ("contract", "changes", "message"),
+    [
+        ("validators", {"genesis_nodes": ["ab" * 32]}, "one accepted bootstrap validator"),
+        ("governance", {"approval_threshold_denominator": 2}, "1/1 thresholds"),
+        ("governance", {"emergency_threshold_denominator": 2}, "1/1 thresholds"),
+    ],
+)
+def test_only_the_draft_has_the_bootstrap_validator_and_its_thresholds(
+    tmp_path, monkeypatch, contract, changes, message
+):
+    path, manifest = _canonical(tmp_path / "networks", "mainnet")
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    rules = validate_manifests.CANONICAL_NETWORK_RULES["mainnet"]
+    rules(path, manifest)
+    bundle_path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(bundle_path.read_text())
+    [args] = [row["constructor_args"] for row in bundle["contracts"] if row["name"] == contract]
+    args.update(changes)
+    bundle_path.write_text(json.dumps(bundle))
+    with pytest.raises(SystemExit, match=message):
+        rules(path, manifest)
+    manifest["genesis_build"]["status"] = "final"
+    manifest.update(
+        genesis_sha256="ab" * 32,
+        node_image_mode="registry",
+        node_integrated_image="ghcr.io/example/node@sha256:" + "a" * 64,
+    )
+    rules(path, manifest)
+
+
+@pytest.mark.parametrize(
     "identity",
     [{"schema_version": 1}, {"consensus": {"engine": "unknown"}}],
 )
@@ -587,15 +619,25 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
     args = {row["name"]: row["constructor_args"] for row in bundle["contracts"]}
     roster = args["validators"]
     [operator] = roster["genesis_nodes"]
+    second = "cd" * 32
+    operators = [operator, second]
     del roster["allow_unbonded_rehearsal"]
-    roster["genesis_self_bonds"] = {operator: 500000}
-    public_key, _ = hybrid.backend().generate_keypair()
-    roster["genesis_consensus_keys"] = {operator: public_key.hex()}
+    roster["genesis_nodes"] = operators
+    roster["genesis_powers"] = dict.fromkeys(operators, 10)
+    roster["genesis_reward_keys"] = {name: name for name in operators}
+    roster["genesis_self_bonds"] = dict.fromkeys(operators, 500000)
+    roster["genesis_consensus_keys"] = {
+        name: hybrid.backend().generate_keypair()[0].hex() for name in operators
+    }
+    args["governance"] |= {
+        "approval_threshold_numerator": 4,
+        "approval_threshold_denominator": 5,
+    }
     recipient = "ab" * 32
     balances = args["currency"]["initial_balances"]
     balances[recipient] = balances.pop("team_lock")
-    balances[operator] = "10611111.10"
-    balances["validators"] = "500000"
+    balances[operator] = "10111111.10"
+    balances["validators"] = "1000000"
     allocation_path = contracts / "mainnet_allocations.json"
     allocation = json.loads(allocation_path.read_text())
     allocation["currency"]["balances"] = balances
@@ -603,7 +645,7 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
 
     records = {
         address: MasterAccountTransitionDraft(manifest["chain_id"], address, 0).active["record"]
-        for address in (operator, recipient)
+        for address in (*operators, recipient)
     }
     bundle["account_registry"] = {
         "policy": {"version": 2, "transition_chi": 4096},
