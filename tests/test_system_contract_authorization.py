@@ -923,7 +923,7 @@ def test_registration_requires_a_canonical_lowercase_key(client, account):
 
 
 @pytest.mark.parametrize("reward_key", [None, "", NODE1])
-def test_registration_validates_reward_recipient_and_refunds_the_fee(client, reward_key):
+def test_registration_validates_reward_recipient_and_stakes_the_fee(client, reward_key):
     currency, validators = _deploy_validators(client)
     _fund_candidate(client)
     balance = currency.balance_of(address=CANDIDATE)
@@ -935,12 +935,12 @@ def test_registration_validates_reward_recipient_and_refunds_the_fee(client, rew
     record = validators.register(reward_key=reward_key, signer=CANDIDATE)
     recipient = reward_key or CANDIDATE
     assert record["reward_key"] == recipient
-    assert record["bond"] == record["registration_bond"] == 1000
-    assert record["total_bond"] == 0
+    assert record["self_bond"] == record["total_bond"] == 1000
     assert currency.balance_of(address=CANDIDATE) == balance - 1000
-    before_refund = currency.balance_of(address=recipient)
+    # The stake goes back to its owner, not to the account that gets the rewards.
     validators.unregister(signer=CANDIDATE)
-    assert currency.balance_of(address=recipient) == before_refund + 1000
+    [unbond] = validators.get_pending_unbond_ids(owner=CANDIDATE)
+    assert validators.get_pending_unbond(unbond_id=unbond)["amount"] == 1000
 
 
 def test_case_variant_cannot_take_a_second_validator_seat(client):

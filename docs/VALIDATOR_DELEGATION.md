@@ -152,7 +152,6 @@ Required state keys:
 - `requested_power[validator] -> int`
 - `reward_keys[validator] -> str`
 - `commission_bps[validator] -> int`
-- `holdings[validator] -> decimal` (the registration bond)
 - `self_bond[validator] -> decimal`
 - `total_delegated[validator] -> decimal` (tokens of the delegation pool)
 - `total_shares[validator] -> decimal` (shares owning those tokens)
@@ -180,14 +179,19 @@ Required state keys:
 - `last_unjailed_at[validator] -> datetime | None`
 - `config[<name>] -> value`
 
-`holdings` stays distinct from the validator self-bond used for delegation math.
-
 ## Validator Lifecycle
 
 ### Registration
 
-`register(...)` creates a validator candidate entry and locks the registration
-bond. Registration does not make a validator active by itself.
+`register(...)` creates a validator candidate entry and pulls `registration_fee`
+as the first part of its self bond. There is no separate deposit: the payment
+counts for both bond floors, pays penalties and is free with the rest of the
+stake. A candidate keeps at least this much until it unregisters, so a slot of
+the pool is never free. Registration does not make a validator active by itself.
+
+`registration_fee` stays apart from the policy value `min_self_bond`. Networks
+with an unfunded roster set that floor to zero, but registering must still cost
+something there.
 
 The validator account must be a canonical lowercase 64-hex public key.
 When the network declares separate ML-DSA-65 consensus keys, registration
@@ -226,9 +230,9 @@ also applies to `add_member` when selection changes to `auto_top_n`.
 Validators announce leave first, then leave after the configured delay. An
 announcement preserves active membership and the pending leave deadline during
 automatic rebalances; jail, bond eligibility, and stake ranking can still make
-the validator inactive. `leave()` removes the validator from the active set, zeroes active voting power, refunds
-the registration bond, and starts the self-bond's unbonding. Delegations stay
-in the validator's pool (see Validator Exit).
+the validator inactive. `leave()` removes the validator from the active set,
+zeroes active voting power and starts the self-bond's unbonding. Delegations
+stay in the validator's pool (see Validator Exit).
 
 The last active validator cannot leave. Governance cannot remove or jail it, and
 a rebalance requested by governance that would select nobody is rejected. Epoch
@@ -244,7 +248,6 @@ set and takes the same exit path.
 
 Jailing is a non-destructive emergency deactivation. It differs from removal:
 
-- no registration bond refund
 - no forced unbond sweep
 - validator is excluded from selection and active membership
 - validator stops accepting new self-bond and delegation
@@ -272,9 +275,9 @@ side effects. Evidence still slashes the last active validator but does not
 jail it.
 
 Active members and waiting candidates share 64 slots. `remove_member` works on
-both, so validators can vote out accounts that fill the pool with refundable
-registrations. An evicted candidate gets its fee back, its bond unbonds as
-usual, and it may register again.
+both, so validators can vote out accounts that fill the pool with
+registrations. An evicted candidate's stake unbonds as usual, and it may
+register again.
 
 ### Slashing
 
@@ -304,7 +307,6 @@ Current semantics:
 - if `infraction_height` is provided, slashable stake also includes unclaimed
   pending unbonds for the same validator whose `created_block` is greater than
   or equal to that infraction height
-- registration bonds are not slashable
 - slash application is pro-rata across all slashable stake in scope for that
   call, using cumulative proportional targets at the VM's 30-place fixed
   precision; each participant pays the difference between successive targets
@@ -398,9 +400,9 @@ does not recreate pruned history.
 
 ### Validator Exit
 
-An exit (leave, governance removal, withdrawal) refunds the registration bond
-and moves the operator's self bond into a pending unbond (with `reason`
-`left`, `removed` or `withdrawn`). It does not touch delegations: they stay in
+An exit (leave, governance removal, withdrawal) moves the operator's whole
+self bond, including the payment at registration, into one pending unbond of
+the operator account (with `reason` `left`, `removed` or `withdrawn`). It does not touch delegations: they stay in
 the validator's pool, which earns nothing once the validator is inactive, and
 each delegator undelegates when it chooses. The exit's cost does not grow with
 delegators, so a validator with any number of delegators can leave or be
@@ -573,7 +575,9 @@ edit its requested power before returning from downtime.
 - `rebalance_interval = 720`
 - `activation_delay_epochs = 1`
 - `unbonding_period_days = 14`
-- `min_self_bond = 100000` and `min_total_bond = 500000` (XIAN)
+- `min_self_bond = 100000` and `min_total_bond = 500000` (XIAN), with a
+  `genesis_registration_fee` of 100000: registering covers the own part, and
+  the other 400000 can be own or delegated stake
 - `max_commission_bps = 2000`
 - `max_active_set_churn = 1`
 - `min_bond_margin_bps = 500`
@@ -590,7 +594,8 @@ an unfunded roster.
 
 Manual validators must keep both bond floors until exit, including while
 leaving. A self-withdrawal below either floor fails atomically. Delegators
-can still withdraw. A shortfall from withdrawal or slashing moves the
+can still withdraw, so a validator needs a margin above `min_total_bond`.
+A shortfall from withdrawal or slashing moves the
 validator to approved, inactive status when live stake changes, even during
 a multi-block penalty. After a top-up, readmission needs another vote.
 If the sole member falls short, `get_validator` reports `meets_min_bonds`
@@ -616,8 +621,7 @@ Moving from `manual` to `hybrid` or `auto_top_n` is one governance action:
 Switch only once the active set is full of bonded validators (add them in
 `manual` mode first). Automatic selection admits newcomers into empty seats
 one per rebalance with no stake comparison: from a one-validator set, twelve
-fresh accounts holding the minimum stake (7.2M XIAN with the registration
-fees) hold 12 of 13 seats after 12 epochs. Into a full set they must outbond
+fresh accounts holding the minimum stake (6M XIAN) hold 12 of 13 seats after 12 epochs. Into a full set they must outbond
 an incumbent by `min_bond_margin_bps`, one per rebalance.
 
 If that rebalance would leave no active validator the vote cannot finalize,
@@ -720,8 +724,7 @@ Governance vote types should eventually include:
 - `total_shares[v]` is the sum of `delegation_shares[*, v]`, and a pool
   without shares has no tokens (a fully slashed pool can have shares and no
   tokens).
-- `currency.balances:validators` equals the registration bonds, self bonds,
-  pool tokens, unclaimed pending unbonds and `reward_pool`s, plus what
+- `currency.balances:validators` equals the self bonds, pool tokens, unclaimed pending unbonds and `reward_pool`s, plus what
   unfinished penalties already deducted and still have to pay out.
 - `reward_pool[v]` is at least the sum of its delegators' pending rewards.
 - If `status in {left, removed, withdrawn}`, then `self_bond[v] == 0`.
@@ -730,7 +733,6 @@ Governance vote types should eventually include:
   contract developers.
 - A developer share without a claimable developer returns to the validator
   reward pool before operator commission and delegation splitting.
-- Registration bond and self-bond are distinct balances.
 
 ## Implementation Notes
 

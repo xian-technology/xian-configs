@@ -12,6 +12,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 NODE1 = "a1" * 32
 NODE2 = "b2" * 32
 CANDIDATES = [f"{index:02x}" * 32 for index in range(16, 22)]
+# The payment at registration, the first part of a candidate's own stake.
+FEE = 1
 
 
 @pytest.fixture
@@ -45,17 +47,18 @@ def _deploy(client, escrow=0, **policy):
     validators = _submit(
         client,
         "validators",
-        {"genesis_nodes": [NODE1, NODE2], "genesis_registration_fee": 1000, **policy},
+        {"genesis_nodes": [NODE1, NODE2], "genesis_registration_fee": FEE, **policy},
     )
     return currency, validators
 
 
-def _register(client, currency, validators, account, bond=0, delegated=0):
-    currency.transfer(amount=1000 + bond + delegated + 1, to=account, signer="founder")
-    currency.approve(amount=1000 + bond, to="validators", signer=account)
+def _register(client, currency, validators, account, bond=FEE, delegated=0):
+    """Register with `bond` as the whole own stake, and one spare token."""
+    currency.transfer(amount=bond + 1, to=account, signer="founder")
+    currency.approve(amount=bond, to="validators", signer=account)
     validators.register(signer=account)
-    if bond:
-        validators.bond_self(amount=bond, signer=account)
+    if bond > FEE:
+        validators.bond_self(amount=bond - FEE, signer=account)
     if delegated:
         currency.transfer(amount=delegated, to="delegator", signer="founder")
         currency.approve(amount=delegated, to="validators", signer="delegator")
@@ -154,7 +157,7 @@ def test_mainnet_starts_manual_with_a_minimum_stake():
 
 
 def test_mainnet_registrants_cannot_take_the_set(client):
-    """rv-genesis' sybil scenario: twelve fresh registrants with a token of bond."""
+    """rv-genesis' sybil scenario: twelve fresh registrants with the least stake."""
     args = _mainnet_validator_args()
     currency = _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
     for name in ("dao", "rewards"):
@@ -165,10 +168,9 @@ def test_mainnet_registrants_cannot_take_the_set(client):
     fee = args["genesis_registration_fee"]
     for index in range(1, 13):
         attacker = f"{index:02x}" * 32
-        currency.transfer(amount=fee + 1, to=attacker, signer="founder")
-        currency.approve(amount=fee + 1, to="validators", signer=attacker)
+        currency.transfer(amount=fee, to=attacker, signer="founder")
+        currency.approve(amount=fee, to="validators", signer=attacker)
         validators.register(signer=attacker, environment={"block_num": 10})
-        validators.bond_self(amount=1, signer=attacker, environment={"block_num": 10})
 
     with pytest.raises(AssertionError, match="Auto selection disabled"):
         validators.rebalance(signer="sys", environment={"block_num": 1440})
@@ -176,7 +178,7 @@ def test_mainnet_registrants_cannot_take_the_set(client):
         validators.propose_vote(
             type_of_vote="add_member", arg="01" * 32, signer="01" * 32
         )
-    with pytest.raises(AssertionError, match="minimum self bond"):
+    with pytest.raises(AssertionError, match="minimum total bond"):
         validators.propose_vote(type_of_vote="add_member", arg="01" * 32, signer=boot)
     assert validators.get_members() == [boot]
 
@@ -221,13 +223,13 @@ def test_full_selection_pool_refuses_registration_without_taking_the_fee(client)
     currency, validators = _deploy(client)
     accounts = _fill_selection_pool(client, currency, validators)
     extra = "ff" * 32
-    currency.transfer(amount=1000, to=extra, signer="founder")
-    currency.approve(amount=1000, to="validators", signer=extra)
+    currency.transfer(amount=FEE, to=extra, signer="founder")
+    currency.approve(amount=FEE, to="validators", signer=extra)
 
     with pytest.raises(AssertionError, match="Validator selection pool full"):
         validators.register(signer=extra)
 
-    assert currency.balance_of(address=extra) == 1000
+    assert currency.balance_of(address=extra) == FEE
     assert len(validators.get_pending_candidates()) == 62
     validators.unregister(signer=accounts[-1])
     validators.register(signer=extra)
@@ -245,8 +247,8 @@ def test_a_vote_evicts_a_candidate_from_a_full_selection_pool(client, jailed):
         )
         validators.vote(proposal_id=1, vote="yes", signer=NODE2)
     extra = "ff" * 32
-    currency.transfer(amount=1000, to=extra, signer="founder")
-    currency.approve(amount=1000, to="validators", signer=extra)
+    currency.transfer(amount=FEE, to=extra, signer="founder")
+    currency.approve(amount=FEE, to="validators", signer=extra)
     with pytest.raises(AssertionError, match="Validator selection pool full"):
         validators.register(signer=extra)
 
@@ -255,8 +257,8 @@ def test_a_vote_evicts_a_candidate_from_a_full_selection_pool(client, jailed):
 
     record = validators.get_validator(account=squatter)
     assert record["status"] == "removed"
-    # The fee comes back at once, the bond waits like any other unbond.
-    assert currency.balance_of(address=squatter) == 1001
+    # The whole own stake waits like any other unbond.
+    assert currency.balance_of(address=squatter) == 1
     assert record["self_bond"] == 0
     assert len(validators.get_pending_unbond_ids(owner=squatter)) == 1
     assert sorted(validators.get_members()) == [NODE1, NODE2]
@@ -334,8 +336,8 @@ def test_unjailing_a_withdrawn_validator_does_not_restore_its_registration(clien
     with pytest.raises(AssertionError, match="Validator selection pool full"):
         validators.register(signer=NODE1)
     validators.unregister(signer=extra)
-    currency.transfer(amount=1000, to=NODE1, signer="founder")
-    currency.approve(amount=1000, to="validators", signer=NODE1)
+    currency.transfer(amount=FEE, to=NODE1, signer="founder")
+    currency.approve(amount=FEE, to="validators", signer=NODE1)
     validators.register(signer=NODE1)
     assert validators.get_validator(account=NODE1)["status"] == "pending"
 

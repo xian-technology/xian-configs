@@ -11,10 +11,11 @@ vote_weights = Hash(default_value=0)
 total_votes = Variable()
 types = Variable()
 
+# The first own stake, paid at registration and kept while the account waits
+# for a seat: slots of the selection pool are never free.
 registration_fee = Variable()
 pending_registrations = Hash(default_value=False)
 pending_leave = Hash(default_value=False)
-holdings = Hash(default_value=0)
 
 config = Hash()
 commission_bps = Hash(default_value=0)
@@ -1320,26 +1321,16 @@ def activate_member(account: str):
     require_total_power_within_limit()
 
 
-def refund_validator_bond(account: str):
-    held_balance = holdings[account]
-    if held_balance > 0:
-        currency.transfer(held_balance, effective_reward_key(account))
-        holdings[account] = 0
-
-
-def deactivate_member(account: str, status: str, refund_bond: bool):
+def deactivate_member(account: str, status: str):
     active_validators.set(without_item(active_nodes_list(), account))
     pending_leave[account] = False
     statuses[account] = status
     left_at[account] = now
     powers[account] = 0
 
-    if refund_bond:
-        refund_validator_bond(account)
-
 
 def demote_member(account: str):
-    deactivate_member(account, STATUS_APPROVED, False)
+    deactivate_member(account, STATUS_APPROVED)
     ensure_candidate(account)
 
 
@@ -1355,18 +1346,9 @@ def reconcile_manual_stake(account: str, voluntary: bool = False):
         powers[account] = selected_validator_power(account)
 
 
-def exit_validator(account: str, status: str, refund_bond: bool):
+def exit_validator(account: str, status: str):
     require_no_pending_slash(account)
-    if account in active_nodes_list():
-        deactivate_member(account, status, refund_bond)
-    else:
-        pending_leave[account] = False
-        statuses[account] = status
-        left_at[account] = now
-        powers[account] = 0
-        if refund_bond:
-            refund_validator_bond(account)
-
+    deactivate_member(account, status)
     pending_registrations[account] = False
     candidates.set(without_item(candidate_list(), account))
     importlib.import_module("validator_penalties").track_exit_time(account=account)
@@ -1879,7 +1861,7 @@ def finalize_vote(proposal_id: int, current_vote: dict):
             approve_candidate(member, member_power)
             rebalance_validator_set(force=True)
     elif vote_type == "remove_member":
-        exit_validator(arg, STATUS_REMOVED, True)
+        exit_validator(arg, STATUS_REMOVED)
     elif vote_type == "jail_member":
         jail_validator(
             arg["member"],
@@ -2160,7 +2142,7 @@ def unjail():
     cooldown = datetime.timedelta(hours=policy("downtime_unjail_cooldown_hours"))
     assert now >= last_jailed_at[account] + cooldown, "Unjail cooldown not over."
     unjail_validator(account)
-    # Exiting registration refunds its fee and frees its slot. Lifting a
+    # An exit releases the own stake and frees the slot. Lifting a
     # downtime jail must not undo that exit or bypass fresh registration.
     if statuses[account] == STATUS_APPROVED:
         re_enter_after_downtime(account)
@@ -2238,7 +2220,7 @@ def leave():
     assert pending_leave_at < now, "Leave announcement period not over."
     require_not_last_active_validator(ctx.caller)
 
-    exit_validator(ctx.caller, STATUS_LEFT, True)
+    exit_validator(ctx.caller, STATUS_LEFT)
     return validator_record(ctx.caller)
 
 
@@ -2282,7 +2264,6 @@ def register(
     )
 
     track_validator(ctx.caller, consensus_public_key, consensus_proof)
-    holdings[ctx.caller] += fee
     pending_registrations[ctx.caller] = True
     statuses[ctx.caller] = STATUS_PENDING
     registered_at[ctx.caller] = now
@@ -2295,7 +2276,7 @@ def register(
             "activation_delay_epochs"
         )
     pending_leave[ctx.caller] = False
-    self_bond[ctx.caller] = self_bond[ctx.caller]
+    self_bond[ctx.caller] += fee
     total_delegated[ctx.caller] = total_delegated[ctx.caller]
 
     reward_keys[ctx.caller] = normalize_reward_key(ctx.caller, reward_key)
@@ -2323,7 +2304,7 @@ def unregister():
         or statuses[ctx.caller] == STATUS_APPROVED
     ), "No pending registration."
 
-    exit_validator(ctx.caller, STATUS_WITHDRAWN, True)
+    exit_validator(ctx.caller, STATUS_WITHDRAWN)
     return validator_record(ctx.caller)
 
 
@@ -2351,6 +2332,10 @@ def bond_self(amount: decimal):
 def unbond_self(amount: decimal):
     assert amount > 0, "Bond amount <= 0"
     assert self_bond[ctx.caller] >= amount, "Not enough self bond."
+    assert (
+        ctx.caller in active_nodes_list()
+        or self_bond[ctx.caller] - amount >= registration_fee.get()
+    ), "Unregister to withdraw the registration stake."
 
     self_bond[ctx.caller] = self_bond[ctx.caller] - amount
     reconcile_manual_stake(ctx.caller, True)

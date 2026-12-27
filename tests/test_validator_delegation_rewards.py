@@ -571,7 +571,7 @@ def _contract_holdings(chain):
     """What `validators` must hold: bonds, pools, unclaimed unbonds, rewards."""
     total = Decimal(0)
     for node in chain.nodes:
-        for variable in ("holdings", "self_bond", "total_delegated", "reward_pool"):
+        for variable in ("self_bond", "total_delegated", "reward_pool"):
             total += Decimal(str(chain.get(f"validators.{variable}:{node}")))
     for unbond_id in range(1, chain.get("validators.pending_unbond_counter") + 1):
         unbond = chain.get(f"validators.pending_unbonds:{unbond_id}", None)

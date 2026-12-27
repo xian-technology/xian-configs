@@ -36,7 +36,6 @@ view_delegator_counts = ForeignHash(
 view_eligible_at_epoch = ForeignHash(
     foreign_contract="validators", foreign_name="eligible_at_epoch"
 )
-view_holdings = ForeignHash(foreign_contract="validators", foreign_name="holdings")
 view_jail_reasons = ForeignHash(
     foreign_contract="validators", foreign_name="jail_reasons"
 )
@@ -528,7 +527,6 @@ def stored_value(value: Any, fallback: Any):
 def describe_validator(account: str, derived: dict):
     require_validators()
     summary = get_unbond_summary(account)
-    registration_bond = stored_value(view_holdings[account], 0)
     self_bond = stored_value(self_bonds[account], 0)
     total_delegated = stored_value(delegated[account], 0)
     return {
@@ -552,8 +550,6 @@ def describe_validator(account: str, derived: dict):
         "moniker": stored_value(view_monikers[account], ""),
         "network_endpoint": stored_value(view_network_endpoints[account], ""),
         "metadata_uri": stored_value(view_metadata_uris[account], ""),
-        "bond": registration_bond,
-        "registration_bond": registration_bond,
         "self_bond": self_bond,
         "total_delegated": total_delegated,
         "total_bond": self_bond + total_delegated,
