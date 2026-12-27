@@ -69,7 +69,8 @@ bundles that select and configure them.
   checks every rendered XIAN balance and total supply against the allocation
   file. For final mainnet, validation checks that every funded named
   account has compiled code in the pinned genesis. Separately verify that
-  its spend policy works. The draft's `team_lock` has no such deployment.
+  its spend policy works. The draft gives 99,999,999.90 XIAN to `dao`, and
+  validators pay from it with a `dao_payout` vote.
   Final validation also requires strict account policy v2 in the rendered
   genesis. The draft bundle supplies no account registry, so changing
   only the manifest status and digest cannot qualify it for launch.

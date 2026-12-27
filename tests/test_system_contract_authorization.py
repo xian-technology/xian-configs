@@ -84,6 +84,22 @@ def test_dao_payout_requires_validators(client):
     assert currency.balance_of(address="dao") == Decimal("33333323.3")
 
 
+def test_dao_payout_waits_for_the_fourth_of_five_validators(client):
+    nodes = [character * 64 for character in "12345"]
+    currency, validators = _deploy_validators(client, {"genesis_nodes": nodes})
+    treasury = currency.balance_of(address="dao")
+    payment = {"contract_name": "currency", "amount": treasury - 1, "to": "con_team_dao"}
+
+    validators.propose_vote(type_of_vote="dao_payout", arg=payment, signer=nodes[0])
+    for node in nodes[1:3]:
+        validators.vote(proposal_id=1, vote="yes", signer=node)
+    assert currency.balance_of(address="con_team_dao") == 0
+
+    validators.vote(proposal_id=1, vote="yes", signer=nodes[3])
+    assert currency.balance_of(address="con_team_dao") == treasury - 1
+    assert currency.balance_of(address="dao") == 1
+
+
 @pytest.mark.parametrize(
     ("owner", "message"), [("", "non-empty"), ("A" * 64, "canonical lowercase")]
 )
@@ -156,8 +172,8 @@ def test_local_currency_distribution(client, network):
     assert currency.balance_of(address=entry["local_founder_account"]) == Decimal(
         "11111111.1"
     )
-    assert currency.balance_of(address="team_lock") == Decimal("66666666.6")
-    assert currency.balance_of(address="dao") == Decimal("33333333.3")
+    assert currency.balance_of(address="team_lock") == 0
+    assert currency.balance_of(address="dao") == Decimal("99999999.9")
     assert currency.metadata["total_supply"] == 111111111
 
 

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import shutil
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -485,9 +486,27 @@ def test_mainnet_reconciles_rendered_state_with_allocations(
         validate_manifests.validate_network_manifests()
 
 
-def test_final_genesis_cannot_fund_an_undeployed_contract(tmp_path):
+def _move_from_dao(contracts, account, amount):
+    """Give `account` a part of the XIAN that the draft allocates to the DAO."""
+    path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(path.read_text())
+    currency = next(item for item in bundle["contracts"] if item["name"] == "currency")
+    balances = currency["constructor_args"]["initial_balances"]
+    balances["dao"] = str(Decimal(balances["dao"]) - Decimal(amount))
+    balances[account] = amount
+    path.write_text(json.dumps(bundle))
+    allocation_path = contracts / "mainnet_allocations.json"
+    allocation = json.loads(allocation_path.read_text())
+    allocation["currency"]["balances"] = balances
+    allocation_path.write_text(json.dumps(allocation))
+
+
+def test_final_genesis_cannot_fund_an_undeployed_contract(tmp_path, monkeypatch):
     path, manifest = _canonical(tmp_path, "mainnet")
-    manifest["genesis_sha256"] = _built_genesis_sha256(manifest)
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    _move_from_dao(contracts, "team_lock", "66666666.60")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    manifest["genesis_sha256"] = _built_genesis_sha256(manifest, contracts)
     validate_manifests.validate_pinned_genesis(path, manifest)
     manifest["genesis_build"]["status"] = "final"
     with pytest.raises(SystemExit, match="undeployed.*team_lock"):
@@ -505,24 +524,9 @@ def test_deployed_treasury_account_and_zero_balance_are_valid_holders():
     validate_manifests.validate_named_holders({"abci_genesis": {"genesis": entries}})
 
 
-def test_final_mainnet_requires_strict_policy_after_named_holders_are_resolved(
-    tmp_path, monkeypatch
-):
+def test_draft_funds_only_deployed_contracts_and_lacks_only_the_strict_policy(tmp_path):
     path, manifest = _canonical(tmp_path, "mainnet")
-    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
-    bundle_path = contracts / "contracts_mainnet.json"
-    bundle = json.loads(bundle_path.read_text())
-    currency = next(item for item in bundle["contracts"] if item["name"] == "currency")
-    balances = currency["constructor_args"]["initial_balances"]
-    balances["ab" * 32] = balances.pop("team_lock")
-    bundle_path.write_text(json.dumps(bundle))
-    allocation_path = contracts / "mainnet_allocations.json"
-    allocation = json.loads(allocation_path.read_text())
-    allocation["currency"]["balances"] = balances
-    allocation_path.write_text(json.dumps(allocation))
-    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
-    manifest["genesis_sha256"] = _built_genesis_sha256(manifest, contracts)
-
+    manifest["genesis_sha256"] = _built_genesis_sha256(manifest)
     validate_manifests.validate_pinned_genesis(path, manifest)
     manifest["genesis_build"]["status"] = "final"
     with pytest.raises(SystemExit, match="strict account policy v2"):
@@ -666,7 +670,8 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
     }
     recipient = "ab" * 32
     balances = args["currency"]["initial_balances"]
-    balances[recipient] = balances.pop("team_lock")
+    balances["dao"] = "33333333.30"
+    balances[recipient] = "66666666.60"
     balances[operator] = "10111111.10"
     balances["validators"] = "1000000"
     allocation_path = contracts / "mainnet_allocations.json"
