@@ -551,6 +551,8 @@ def describe_validator(account: str, derived: dict):
         "network_endpoint": stored_value(view_network_endpoints[account], ""),
         "metadata_uri": stored_value(view_metadata_uris[account], ""),
         "self_bond": self_bond,
+        "locked_bonus": derived["locked_bonus"],
+        "locked_bonus_until": derived["locked_bonus_until"],
         "total_delegated": total_delegated,
         "total_bond": self_bond + total_delegated,
         "commission_bps": derived["commission_bps"],
@@ -777,11 +779,16 @@ def policy_fits_members(changes: dict, members: list):
 
 
 @export
-def validate_genesis_stake(nodes: list, bonds: dict, rehearsal: bool):
+def validate_genesis_stake(nodes: list, bonds: dict, bonuses: dict, rehearsal: bool):
     require_validators()
     assert isinstance(rehearsal, bool), "Invalid rehearsal flag."
     if rehearsal:
         assert len(nodes) == 1 and bonds is None, "Rehearsal requires one unfunded node."
+    for member in bonuses or {}:
+        bonus = bonuses[member]
+        assert is_integer(bonus) and 0 < bonus <= (bonds or {}).get(member, 0), (
+            "Invalid genesis bonus."
+        )
     if bonds is None:
         return
     assert len(bonds) == len(nodes), "Invalid genesis bond roster."

@@ -20,7 +20,7 @@ class Chain:
     """The contracts of a network with the launch policy, and a clock."""
 
     def __init__(self, path, **changes):
-        self.client = ContractingClient(storage_home=path)
+        self.client = ContractingClient(storage_home=path, environment={"now": START})
         self.client.flush()
         self.now, self.height = START, 1
         bundle = json.loads((CONTRACTS_DIR / "contracts_mainnet.json").read_text())
@@ -238,4 +238,14 @@ def test_a_delegator_who_leaves_takes_a_validator_without_margin_out_of_the_set(
     chain.call("bond_self", MEMBER, amount=1)
     chain.vote("add_member", MEMBER)
     assert MEMBER in chain.validators.get_members()
+    chain.check_escrow()
+
+
+def test_registering_again_as_a_candidate_adds_to_the_stake(chain):
+    """After a demotion the account may register again. That must not replace its stake."""
+    chain.delegate(1, validator=FOUNDERS[0])
+    chain.vote("slash_member", {"member": FOUNDERS[0], "slash_bps": 100})
+    chain.register(FOUNDERS[0])
+
+    assert chain.record(FOUNDERS[0])["self_bond"] == MINIMUM * 99 // 100 + FEE
     chain.check_escrow()

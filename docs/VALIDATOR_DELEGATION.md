@@ -153,6 +153,9 @@ Required state keys:
 - `reward_keys[validator] -> str`
 - `commission_bps[validator] -> int`
 - `self_bond[validator] -> decimal`
+- `bonus_stake[validator] -> decimal` (the locked part of the self bond of a
+  first validator) and `bonus_free_at -> datetime`, one date for all; both only
+  exist when genesis names a bonus
 - `total_delegated[validator] -> decimal` (tokens of the delegation pool)
 - `total_shares[validator] -> decimal` (shares owning those tokens)
 - `delegation_shares[delegator, validator] -> decimal`
@@ -238,6 +241,26 @@ The last active validator cannot leave. Governance cannot remove or jail it, and
 a rebalance requested by governance that would select nobody is rejected. Epoch
 and evidence-triggered rebalances that would select nobody keep the current set.
 An empty set would leave no member able to propose recovery votes.
+
+### Bonus Of The First Validators
+
+`genesis_bonuses` names the part of a genesis self bond that the treasury paid.
+It is ordinary self stake: it counts for the floors, the power, the rewards and
+the penalties. `BONUS_LOCK_DAYS` (365) after genesis it belongs to the validator.
+
+Until then:
+
+- `unbond_self` leaves at least the bonus. Own stake above it stays free,
+  within the bond floors.
+- An exit of any kind transfers the bonus to `dao` and unbonds only the rest.
+  A new registration does not bring it back.
+- A penalty takes the same part of the bonus as of the own stake beside it.
+- Demotion and jail change nothing: the account is still registered.
+
+The date is compared when the call runs. A leave that was announced before the
+date and runs after it keeps the bonus. From the date on the stored amount has
+no effect. `get_validator` reports `locked_bonus` and `locked_bonus_until`: zero
+and `None` once nothing is locked.
 
 ### Removal
 
@@ -587,7 +610,8 @@ edit its requested power before returning from downtime.
 For a funded genesis, supply `genesis_self_bonds` with exactly one
 nonnegative whole-XIAN amount per validator. Allocate that exact sum to
 `validators` through the currency genesis balances. Each manual validator
-must cover both minimums with its own bond at genesis. The unfunded single
+must cover both minimums with its own bond at genesis. `genesis_bonuses`
+names the part of these bonds that is a bonus. The unfunded single
 node in the draft uses `allow_unbonded_rehearsal`. Remove this flag and
 reconcile the allocation ledger before finalizing. Final validation rejects
 an unfunded roster.

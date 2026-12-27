@@ -20,6 +20,11 @@ pending_leave = Hash(default_value=False)
 config = Hash()
 commission_bps = Hash(default_value=0)
 self_bond = Hash(default_value=0)
+# The part of a first validator's self bond that the treasury paid at genesis.
+# It becomes the validator's own at bonus_free_at; an exit before that returns
+# what penalties left of it. After that date the stored value has no effect.
+bonus_stake = Hash(default_value=0)
+bonus_free_at = Variable()
 # Each validator's delegation pool: total_delegated[V] tokens owned by
 # total_shares[V] shares. A slash lowers the tokens, so every share at once.
 total_delegated = Hash(default_value=0)
@@ -113,6 +118,8 @@ DEFAULT_MIN_TOTAL_BOND = 0
 DEFAULT_MAX_ACTIVE_SET_CHURN = 1
 DEFAULT_MIN_BOND_MARGIN_BPS = 0
 DEFAULT_SLASH_DESTINATION = "dao"
+TREASURY = "dao"
+BONUS_LOCK_DAYS = 365
 DEFAULT_DUPLICATE_VOTE_SLASH_BPS = 500
 SYSTEM_EVIDENCE_CALLER = "__evidence_penalty_driver__"
 SYSTEM_LIVENESS_CALLER = "__liveness_driver__"
@@ -273,6 +280,7 @@ def seed(
     downtime_unjail_cooldown_hours: int = DEFAULT_DOWNTIME_UNJAIL_COOLDOWN_HOURS,
     genesis_consensus_keys: dict = None,
     genesis_self_bonds: dict = None,
+    genesis_bonuses: dict = None,
     allow_unbonded_rehearsal: bool = False,
 ):
     assert is_number(genesis_registration_fee), "registration_fee must be numeric."
@@ -317,8 +325,15 @@ def seed(
         consensus_key_type.set("ml_dsa_65")
 
     importlib.import_module("validator_penalties").validate_genesis_stake(
-        nodes=genesis_nodes, bonds=genesis_self_bonds, rehearsal=allow_unbonded_rehearsal
+        nodes=genesis_nodes,
+        bonds=genesis_self_bonds,
+        bonuses=genesis_bonuses,
+        rehearsal=allow_unbonded_rehearsal,
     )
+    if genesis_bonuses is not None:
+        bonus_free_at.set(now + datetime.timedelta(days=BONUS_LOCK_DAYS))
+        for node in genesis_bonuses:
+            bonus_stake[node] = genesis_bonuses[node]
     active_nodes = []
     for node in genesis_nodes:
         require_canonical_validator_key(node)
@@ -612,6 +627,21 @@ def total_bonded(account: str):
     return self_bond[account] + total_delegated[account]
 
 
+def locked_bonus(account: str):
+    bonus = bonus_stake[account]
+    if bonus == 0 or now >= bonus_free_at.get():
+        return 0
+    return bonus
+
+
+def slash_self_bond(account: str, amount: decimal):
+    # The bonus loses the same part as the validator's own stake beside it.
+    before = self_bond[account]
+    self_bond[account] = before - amount
+    if amount > 0 and bonus_stake[account] > 0:
+        bonus_stake[account] = mul_div(bonus_stake[account], before - amount, before)
+
+
 def is_registered(account: str):
     return statuses[account] in [STATUS_PENDING, STATUS_ACTIVE, STATUS_APPROVED]
 
@@ -823,13 +853,17 @@ def has_validator_history(account: str):
 
 
 def sweep_validator_bonding_state(account: str, reason: str):
-    current_self_bond = self_bond[account]
-    if current_self_bond > 0:
-        self_bond[account] = 0
+    returned_bonus = locked_bonus(account)
+    own_stake = self_bond[account] - returned_bonus
+    self_bond[account] = 0
+    if returned_bonus > 0:
+        bonus_stake[account] = 0
+        currency.transfer(returned_bonus, TREASURY)
+    if own_stake > 0:
         create_pending_unbond(
             owner=account,
             validator=account,
-            amount=current_self_bond,
+            amount=own_stake,
             kind="self_bond",
             reason=reason,
         )
@@ -1190,6 +1224,7 @@ def validator_record(account: str):
     previous_rebalance_epoch = last_rebalance_epoch.get()
     selection_epoch = previous_rebalance_epoch or 0
     active = account in active_nodes_list()
+    bonus = locked_bonus(account)
     return importlib.import_module("validator_penalties").describe_validator(
         account=account,
         derived={
@@ -1199,6 +1234,8 @@ def validator_record(account: str):
             "requested_power": effective_requested_power(account),
             "reward_key": effective_reward_key(account),
             "commission_bps": effective_commission_bps(account),
+            "locked_bonus": bonus,
+            "locked_bonus_until": bonus_free_at.get() if bonus > 0 else None,
             "last_rebalance_epoch": previous_rebalance_epoch,
             "selection_eligible_at_last_rebalance": can_be_selected(
                 account, policy("selection_mode"), selection_epoch
@@ -1410,7 +1447,7 @@ def slash_live_stake(account: str, slash_bps: int, reason: str):
     self_slashed = self_bond[account] * rate
     slash_amount = total_bonded(account) * rate
     delegated_slashed = slash_amount - self_slashed
-    self_bond[account] -= self_slashed
+    slash_self_bond(account, self_slashed)
     total_delegated[account] -= delegated_slashed
     reconcile_manual_stake(account)
     destination = policy("slash_destination")
@@ -1501,7 +1538,7 @@ def apply_pending_slash_part(
     assert amount >= 0, "Negative penalty."
     if kind == "self_bond":
         assert self_bond[account] >= amount, "Penalty exceeds stake."
-        self_bond[account] -= amount
+        slash_self_bond(account, amount)
     elif kind == "delegation_pool":
         assert total_delegated[account] >= amount, "Penalty exceeds stake."
         total_delegated[account] -= amount
@@ -2336,6 +2373,9 @@ def unbond_self(amount: decimal):
         ctx.caller in active_nodes_list()
         or self_bond[ctx.caller] - amount >= registration_fee.get()
     ), "Unregister to withdraw the registration stake."
+    assert self_bond[ctx.caller] - amount >= locked_bonus(ctx.caller), (
+        "The bonus stays staked for the first year."
+    )
 
     self_bond[ctx.caller] = self_bond[ctx.caller] - amount
     reconcile_manual_stake(ctx.caller, True)
