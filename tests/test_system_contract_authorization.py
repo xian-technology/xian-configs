@@ -67,14 +67,27 @@ PAYABLE_AT = Datetime(2027, 1, 8)
 @pytest.fixture
 def treasury(client):
     """A payout of 100 XIAN to alice that four of five equal validators approved."""
-    currency, validators = _deploy_validators(client, {"genesis_nodes": NODES})
-    dao = client.get_contract_proxy("dao")
-    _approve_payout(validators)
+    currency, validators, dao = _deploy_treasury(client)
+    _approve_payout(client, validators)
     return currency, validators, dao
 
 
-def _approve_payout(validators, amount=100, to="alice"):
-    at = {"environment": {"now": APPROVED_AT}}
+def _deploy_treasury(client):
+    submit_contract(client, "time_checkpoints", "time_checkpoints.s.py")
+    currency, validators = _deploy_validators(client, {"genesis_nodes": NODES})
+    _keep_time(client, 1)
+    return currency, validators, client.get_contract_proxy("dao")
+
+
+def _keep_time(client, height, now=APPROVED_AT):
+    client.get_contract_proxy("time_checkpoints").process_time_anchors(
+        signer="__time_checkpoints__", environment={"block_num": height, "now": now}
+    )
+
+
+def _approve_payout(client, validators, amount=100, to="alice", next_block_at=APPROVED_AT):
+    """Approve in block 2. Its successor has the given time."""
+    at = {"environment": {"now": APPROVED_AT, "block_num": 2}}
     proposal = validators.propose_vote(
         type_of_vote="dao_payout",
         arg={"contract_name": "currency", "amount": amount, "to": to},
@@ -86,6 +99,7 @@ def _approve_payout(validators, amount=100, to="alice"):
         assert proposal["finalized"] is False
         proposal = validators.vote(proposal_id=proposal_id, vote="yes", signer=node, **at)
     assert proposal["status"] == "approved"
+    _keep_time(client, 3, next_block_at)
     return proposal_id
 
 
@@ -112,6 +126,7 @@ def test_a_payout_waits_seven_days_and_runs_once(treasury):
         "contract_name": "currency",
         "amount": 100,
         "to": "alice",
+        "approved_height": 2,
         "payable_at": PAYABLE_AT,
         "status": "waiting",
     }
@@ -127,6 +142,33 @@ def test_a_payout_waits_seven_days_and_runs_once(treasury):
         _pay(dao)
     with pytest.raises(AssertionError, match="No waiting payout"):
         dao.cancel_payout(proposal_id=1, signer=NODES[0])
+
+
+def test_the_wait_starts_after_a_halt_and_not_before_it(client):
+    # The first block after a halt can carry the time from before it.
+    currency, validators, dao = _deploy_treasury(client)
+    _approve_payout(client, validators, next_block_at=PAYABLE_AT)
+    due = Datetime(2027, 1, 15)
+
+    for early in (PAYABLE_AT, Datetime(2027, 1, 14, 23, 59, 59)):
+        with pytest.raises(AssertionError, match="seven days"):
+            _pay(dao, early)
+    assert dao.get_payout(proposal_id=1)["payable_at"] == due
+    _pay(dao, due)
+    assert currency.balance_of(address="alice") == 100
+
+
+def test_a_payout_cannot_run_in_the_block_of_its_approval(client):
+    _, validators, dao = _deploy_treasury(client)
+    at = {"environment": {"now": APPROVED_AT, "block_num": 2}}
+    arg = {"contract_name": "currency", "amount": 100, "to": "alice"}
+    validators.propose_vote(type_of_vote="dao_payout", arg=arg, signer=NODES[0], **at)
+    for node in NODES[1:4]:
+        validators.vote(proposal_id=1, vote="yes", signer=node, **at)
+
+    assert dao.get_payout(proposal_id=1)["payable_at"] is None
+    with pytest.raises(AssertionError, match="seven days"):
+        _pay(dao)
 
 
 def test_as_many_validators_as_could_reject_the_vote_can_cancel(treasury):
@@ -155,12 +197,12 @@ def test_as_many_validators_as_could_reject_the_vote_can_cancel(treasury):
     assert currency.balance_of(address="alice") == 0
 
 
-def test_payouts_wait_and_are_cancelled_independently(treasury):
+def test_payouts_wait_and_are_cancelled_independently(client, treasury):
     currency, validators, dao = treasury
     validators.propose_vote(type_of_vote="remove_member", arg=NODES[4], signer=NODES[0])
     for node in NODES[1:4]:
         validators.vote(proposal_id=2, vote="yes", signer=node)
-    second = _approve_payout(validators, amount=7, to="bob")
+    second = _approve_payout(client, validators, amount=7, to="bob")
 
     # The removed validator had no vote on the second payout. One of four could
     # have rejected it, but only two of five the first.
@@ -175,10 +217,9 @@ def test_payouts_wait_and_are_cancelled_independently(treasury):
 
 
 def test_a_payout_the_treasury_cannot_cover_keeps_waiting(client):
-    currency, validators = _deploy_validators(client, {"genesis_nodes": NODES})
-    dao = client.get_contract_proxy("dao")
+    currency, validators, dao = _deploy_treasury(client)
     held = currency.balance_of(address="dao")
-    _approve_payout(validators, amount=held + 1)
+    _approve_payout(client, validators, amount=held + 1)
 
     with pytest.raises(AssertionError, match="Not enough coins"):
         _pay(dao)

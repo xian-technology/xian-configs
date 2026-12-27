@@ -51,6 +51,10 @@ def store_payout(proposal_id: int, payout: dict, status: str):
     return payout
 
 
+def clock():
+    return importlib.import_module("time_checkpoints")
+
+
 @export
 def schedule_payout(proposal_id: int, args: dict):
     assert ctx.caller == CONTROL_CONTRACT, "Only validators can transfer DAO funds."
@@ -58,16 +62,30 @@ def schedule_payout(proposal_id: int, args: dict):
         "contract_name": args["contract_name"],
         "amount": args["amount"],
         "to": args["to"],
+        "approved_height": clock().request_anchor(),
+        # The earliest date. After a halt it is later, see payable_at().
         "payable_at": now + datetime.timedelta(days=PAYOUT_DELAY_DAYS),
     }
     return store_payout(proposal_id, payout, STATUS_WAITING)
+
+
+# The first block after a halt can carry the time from before it. So the wait
+# starts with the block after the approval, and is unknown until then.
+def payable_at(payout: dict):
+    start = clock().get_anchor(height=payout["approved_height"])
+    if start is None:
+        return None
+    return start + datetime.timedelta(days=PAYOUT_DELAY_DAYS)
 
 
 # Anyone may start a payout that is due. One that fails keeps waiting.
 @export
 def pay(proposal_id: int):
     payout = require_waiting(proposal_id)
-    assert now >= payout["payable_at"], "A payout runs seven days after its approval."
+    ready = payable_at(payout)
+    assert ready is not None and now >= ready, (
+        "A payout runs seven days after its approval."
+    )
     store_payout(proposal_id, payout, STATUS_PAID)
     token = importlib.import_module(payout["contract_name"])
     token.transfer(amount=payout["amount"], to=payout["to"])
@@ -94,4 +112,7 @@ def cancel_payout(proposal_id: int):
 
 @export
 def get_payout(proposal_id: int):
-    return payouts[proposal_id]
+    payout = payouts[proposal_id]
+    if payout is None:
+        return None
+    return {**payout, "payable_at": payable_at(payout)}
