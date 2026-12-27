@@ -611,9 +611,7 @@ For a funded genesis, supply `genesis_self_bonds` with exactly one
 nonnegative whole-XIAN amount per validator. Allocate that exact sum to
 `validators` through the currency genesis balances. Each manual validator
 must cover both minimums with its own bond at genesis. `genesis_bonuses`
-names the part of these bonds that is a bonus. The unfunded single
-node in the draft uses `allow_unbonded_rehearsal`. Remove this flag and
-reconcile the allocation ledger before finalizing. Final validation rejects
+names the part of these bonds that is a bonus. Final validation rejects
 an unfunded roster.
 
 Manual validators must keep both bond floors until exit, including while

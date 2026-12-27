@@ -20,8 +20,9 @@
       "owner": null,
       "constructor_args": {
         "initial_balances": {
-          "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": "11111111.10",
-          "dao": "99999999.90"
+          "con_foundation": "1000000",
+          "validators": "500000",
+          "dao": "109611111"
         }
       }
     },
@@ -52,7 +53,7 @@
       "name": "foundation",
       "owner": null,
       "constructor_args": {
-        "vk": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
+        "vk": "con_foundation"
       }
     },
     {
@@ -72,7 +73,12 @@
         "genesis_nodes": [
           "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
         ],
-        "allow_unbonded_rehearsal": true,
+        "genesis_self_bonds": {
+          "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": 500000
+        },
+        "genesis_bonuses": {
+          "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": 500000
+        },
         "genesis_powers": {
           "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": 10
         },
@@ -157,6 +163,29 @@
       "owner": null,
       "constructor_args": {
         "power": "con_dao_power"
+      }
+    },
+    {
+      "name": "con_foundation",
+      "owner": null,
+      "constructor_args": {
+        "power_contract": "con_dao_power",
+        "name": "Xian Foundation",
+        "settings": {
+          "voting_seconds": 604800,
+          "delay_seconds": 0,
+          "quorum_percent": 60,
+          "quorum_votes": 0,
+          "approval_percent": 60,
+          "proposal_votes": 0,
+          "early_close": true
+        },
+        "purpose": "Funds of the Xian Foundation. Two of its three members approve every payment.",
+        "seats": {
+          "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c": 1,
+          "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394": 1,
+          "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1": 1
+        }
       }
     }
   ]

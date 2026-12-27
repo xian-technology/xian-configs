@@ -5,12 +5,14 @@
   "chain_id": "xian-mainnet-1",
   "currency": {
     "balances": {
-      "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e": "11111111.10",
-      "dao": "99999999.90"
+      "con_foundation": "1000000",
+      "validators": "500000",
+      "dao": "109611111"
     }
   },
   "notes": [
     "Draft rehearsal allocation. Replace this with the accepted launch allocation before final genesis.",
+    "validators holds the bonus stakes, 500000 for each validator that genesis names. The draft has one.",
     "Balances are decimal strings and are synchronized into contracts_mainnet.json as currency.initial_balances."
   ]
 }

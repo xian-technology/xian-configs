@@ -20,15 +20,17 @@ CHAIN_ID = "xian-mainnet-1"
 AMOUNT_TEXT = re.compile(r"[0-9]+(\.[0-9]{1,30})?")
 # Exclusive upper bound of a V2 decimal, including currency's summed supply.
 DECIMAL_SUPPLY_LIMIT = Decimal("1e61")
+SUPPLY = 111_111_111
 # An account key as signers spend from it: lowercase 64-hex.
 ACCOUNT_KEY = re.compile(r"[0-9a-f]{64}")
 # A named holder (a contract), as the submission contract allows names.
 ACCOUNT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # A name made only of hex digits this long is a mangled key, not a contract.
 MANGLED_KEY_LENGTH = 32
-# Anyone may deploy a con_ name after genesis and so spend its balance; the
-# genesis bundle deploys only system names.
+# Anyone may deploy a con_ name after genesis and so spend its balance, unless
+# the genesis bundle deploys it.
 USER_CONTRACT_PREFIX = "con_"
+FOUNDATION = "con_foundation"
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -60,7 +62,7 @@ def require_account(account: Any) -> str:
         and all(character in "0123456789abcdef" for character in account)
     ):
         raise ValueError(f"allocation account looks like a truncated key: {account!r}")
-    if account.startswith(USER_CONTRACT_PREFIX):
+    if account.startswith(USER_CONTRACT_PREFIX) and account != FOUNDATION:
         raise ValueError(
             f"allocation account {account!r} is a user contract name the first "
             "deployer of that name would control"
@@ -122,6 +124,12 @@ def load_allocation_balances(path: Path) -> dict[str, str]:
     if total >= DECIMAL_SUPPLY_LIMIT:
         raise ValueError(f"allocation total supply exceeds the VM decimal range in {path}")
     return normalized
+
+
+def require_supply(balances: dict[str, str]) -> None:
+    total = allocation_total(balances)
+    if total != SUPPLY:
+        raise ValueError(f"the allocation adds up to {total}, not {SUPPLY}")
 
 
 def allocation_total(balances: dict[str, str]) -> Decimal:

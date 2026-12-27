@@ -162,7 +162,10 @@ def test_mainnet_starts_manual_with_a_minimum_stake():
 def test_mainnet_registrants_cannot_take_the_set(client):
     """rv-genesis' sybil scenario: twelve fresh registrants with the least stake."""
     args = _mainnet_validator_args()
-    currency = _submit(client, "currency", {"initial_balances": {"founder": "11111111.1"}})
+    escrow = sum(args["genesis_self_bonds"].values())
+    currency = _submit(
+        client, "currency", {"initial_balances": {"founder": 11111111, "validators": escrow}}
+    )
     for name in ("dao", "rewards"):
         _submit(client, name)
     _submit(client, "chi_cost", {"initial_rate": 20})
@@ -864,8 +867,3 @@ def test_manual_policy_accepts_exact_total_with_delegations(client):
 def test_manual_genesis_rejects_bad_bond(client, bond):
     with pytest.raises(AssertionError, match="Invalid genesis self bond"):
         _deploy(client, genesis_self_bonds={NODE1: bond, NODE2: 10})
-
-
-def test_manual_rehearsal_exemption_rejects_multiple_members(client):
-    with pytest.raises(AssertionError, match="one unfunded node"):
-        _deploy(client, allow_unbonded_rehearsal=True, min_self_bond=10)

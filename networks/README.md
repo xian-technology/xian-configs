@@ -51,8 +51,8 @@
   localnets (including the 5-validator end-to-end runs,
   whose genesis sets the localnet's own validators and founder).
 - The `mainnet` draft for `xian-mainnet-1` derives genesis from
-  `contracts_mainnet.json`, uses one rehearsal validator and disables private
-  pools. Launch requires an approved validator roster and signing policy,
+  `contracts_mainnet.json`, uses one rehearsal validator with a bonus stake and
+  disables private pools. Launch requires an approved validator roster and signing policy,
   allocations and custody, bootstrap peers, signed release inputs and image
   pins.
 - The `local-matrict` genesis bundle adds the experimental native private pool

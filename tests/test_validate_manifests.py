@@ -604,22 +604,9 @@ def test_final_mainnet_requires_a_funded_validator_roster(changes, message):
         validate_manifests.validate_final_mainnet_genesis(_final_genesis(changes))
 
 
-def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
+def test_the_draft_starts_with_a_funded_validator_and_the_foundation():
     from xian.genesis_builder import build_bundle_network_genesis
 
-    contracts = tmp_path / "contracts"
-    shutil.copytree(ROOT / "contracts", contracts)
-    path = contracts / "contracts_mainnet.json"
-    bundle = json.loads(path.read_text())
-    args = {entry["name"]: entry["constructor_args"] for entry in bundle["contracts"]}
-    roster = args["validators"]
-    [founder] = roster["genesis_nodes"]
-    del roster["allow_unbonded_rehearsal"]
-    roster["genesis_self_bonds"] = {founder: 500000}
-    balances = args["currency"]["initial_balances"]
-    balances[founder] = "10611111.10"
-    balances["validators"] = "500000.00"
-    path.write_text(json.dumps(bundle))
     manifest = json.loads((ROOT / "networks" / "mainnet" / "manifest.json").read_text())
     genesis = build_bundle_network_genesis(
         chain_id=manifest["chain_id"],
@@ -627,11 +614,105 @@ def test_funded_genesis_renders_exact_validator_escrow(tmp_path):
         genesis_time=manifest["genesis"]["genesis_time"],
         runtime_features=manifest.get("runtime_features"),
         fee_policy=manifest["fee_policy"],
-        contracts_dir=contracts,
+        contracts_dir=ROOT / "contracts",
     )
     state = validate_manifests._genesis_state(genesis)
-    assert state[f"validators.self_bond:{founder}"] == 500000
+    [validator] = state["validators.active_validators"]
+    assert state[f"validators.self_bond:{validator}"] == 500000
+    assert state[f"validators.bonus_stake:{validator}"] == 500000
     validate_manifests._validate_genesis_roster(state)
+    balances = {
+        key.removeprefix("currency.balances:"): Decimal(str(value))
+        for key, value in state.items()
+        if key.startswith("currency.balances:")
+    }
+    assert balances == {"con_foundation": 1000000, "validators": 500000, "dao": 109611111}
+    assert state["foundation.owner"] == "con_foundation"
+
+
+def _launch_bundle(tmp_path, monkeypatch, change):
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(path.read_text())
+    args = {row["name"]: row["constructor_args"] for row in bundle["contracts"]}
+    allocation_path = contracts / "mainnet_allocations.json"
+    allocation = json.loads(allocation_path.read_text())
+    change(args)
+    allocation["currency"]["balances"] = args["currency"]["initial_balances"]
+    allocation_path.write_text(json.dumps(allocation))
+    path.write_text(json.dumps(bundle))
+
+
+FIVE = {f"{n:02x}" * 32: 500000 for n in range(5)}
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda args: None, None),
+        (lambda args: args["validators"].update(genesis_bonuses=FIVE), None),
+        (lambda args: args["validators"].update(genesis_bonuses=FIVE | {"ab" * 32: 500000}), "at most 5"),
+        (lambda args: args["validators"].update(genesis_bonuses={"ab" * 32: 499999}), "exactly 500000"),
+        (lambda args: args["foundation"].update(vk="ab" * 32), "must belong to con_foundation"),
+        (lambda args: args["con_foundation"]["seats"].popitem(), "3 members"),
+        (lambda args: args["con_foundation"]["seats"].update({"ab" * 32: 1}), "3 members"),
+        (lambda args: args["con_foundation"].update(seats={"ab" * 32: 2, "cd" * 32: 1, "ef" * 32: 1}), "one vote each"),
+        (lambda args: args["con_foundation"]["settings"].update(early_close=False), "must have the rules"),
+        (lambda args: args["con_foundation"]["settings"].update(quorum_percent=30), "must have the rules"),
+        (
+            lambda args: args["currency"]["initial_balances"].update(con_foundation="1000001", dao="109611110"),
+            "must start with 1000000",
+        ),
+        (lambda args: args["currency"]["initial_balances"].update(dao="109611110"), "not 111111111"),
+    ],
+)
+def test_mainnet_gives_the_agreed_shares(tmp_path, monkeypatch, change, message):
+    _launch_bundle(tmp_path, monkeypatch, change)
+    if message is None:
+        validate_manifests.validate_contract_bundles()
+        return
+    with pytest.raises(SystemExit, match=message):
+        validate_manifests.validate_contract_bundles()
+
+
+def test_the_foundation_source_must_be_what_the_factory_deploys(tmp_path, monkeypatch):
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    source = contracts / "con_foundation.s.py"
+    source.write_text(source.read_text().replace("MIN_VOTING_SECONDS = 300", "MIN_VOTING_SECONDS = 3"))
+    with pytest.raises(SystemExit, match="con_foundation.s.py differs"):
+        validate_manifests.validate_product_contracts()
+
+
+_MEMBER = "cd" * 32
+_SEAT = "con_dao_power.units:seat-con_foundation:"
+
+
+@pytest.mark.parametrize("placeholder", sorted(validate_manifests.MAINNET_PLACEHOLDERS))
+def test_final_mainnet_refuses_the_people_of_the_draft(placeholder):
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    record = {
+        f"_accounts.records:{name}": MasterAccountTransitionDraft(
+            "xian-mainnet-1", name, 0
+        ).active["record"]
+        for name in (placeholder, _MEMBER)
+    }
+    validate_manifests.validate_final_mainnet_genesis(_final_genesis({_SEAT + _MEMBER: 1} | record))
+    for changes in (
+        {_SEAT + placeholder: 1},
+        {"validators.active_validators": ["alice", placeholder]},
+        {"validators.reward_keys:alice": placeholder},
+        {"con_nameservice.manager": placeholder},
+    ):
+        with pytest.raises(SystemExit, match=f"placeholders.*{placeholder}"):
+            validate_manifests.validate_final_mainnet_genesis(_final_genesis(changes | record))
+
+
+def test_final_mainnet_needs_a_record_for_every_member_of_the_foundation():
+    with pytest.raises(SystemExit, match=f"{_MEMBER} lacks a custody record"):
+        validate_manifests.validate_final_mainnet_genesis(_final_genesis({_SEAT + _MEMBER: 1}))
 
 
 @pytest.mark.parametrize(
@@ -657,10 +738,11 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
     bundle = json.loads(bundle_path.read_text())
     args = {row["name"]: row["constructor_args"] for row in bundle["contracts"]}
     roster = args["validators"]
-    [operator] = roster["genesis_nodes"]
-    second = "cd" * 32
+    operator, second, *members = (f"{n}{n}" * 32 for n in range(1, 6))
     operators = [operator, second]
-    del roster["allow_unbonded_rehearsal"]
+    roster["genesis_bonuses"] = dict.fromkeys(operators, 500000)
+    args["con_foundation"]["seats"] = dict.fromkeys(members, 1)
+    args["con_nameservice"]["manager_account"] = args["con_pairs"]["owner_account"] = "con_foundation"
     roster["genesis_nodes"] = operators
     roster["genesis_powers"] = dict.fromkeys(operators, 10)
     roster["genesis_reward_keys"] = {name: name for name in operators}
@@ -676,7 +758,7 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
     balances = args["currency"]["initial_balances"]
     balances["dao"] = "33333333.30"
     balances[recipient] = "66666666.60"
-    balances[operator] = "10111111.10"
+    balances[operator] = "9111111.10"
     balances["validators"] = "1000000"
     allocation_path = contracts / "mainnet_allocations.json"
     allocation = json.loads(allocation_path.read_text())
@@ -685,7 +767,7 @@ def test_funded_strict_bundle_packages_the_verified_genesis(tmp_path, monkeypatc
 
     records = {
         address: MasterAccountTransitionDraft(manifest["chain_id"], address, 0).active["record"]
-        for address in (*operators, recipient)
+        for address in (*operators, *members, recipient)
     }
     bundle["account_registry"] = {
         "policy": {"version": 2, "transition_chi": 4096},

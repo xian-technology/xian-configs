@@ -50,7 +50,7 @@ def assets(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("network", "names_open"), [("local", True), ("mainnet", False)])
-def test_genesis_deploys_the_products_under_the_foundation_account(network, names_open):
+def test_genesis_deploys_the_products_under_one_account(network, names_open):
     genesis = build_bundle_network_genesis(
         chain_id="xian-product-test-1",
         network=network,
@@ -59,7 +59,8 @@ def test_genesis_deploys_the_products_under_the_foundation_account(network, name
     )
     state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
     assert [name for name in PRODUCTS if f"{name}.__xian_ir_v1__" not in state] == []
-    assert {state[role] for role in ROLES} == {state["foundation.owner"]}
+    [validator] = state["validators.active_validators"]
+    assert {state[role] for role in ROLES} == {validator}
     assert state["con_nameservice.enabled"] is names_open
     assert state["con_dao_factory.power_contract"] == "con_dao_power"
     assert state["con_dao_power.unlock_seconds"] == 3 * 24 * 60 * 60

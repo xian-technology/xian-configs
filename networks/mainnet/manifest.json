@@ -29,9 +29,11 @@
       "accept the nameservice manager, price and opening, and the owner of the DEX",
       "accept how long voting tokens stay locked after a DAO member unlocks them",
       "approve the Malachite genesis validator roster and signing policy",
+      "name up to five first validators with a bonus of 500000 XIAN each, and move their sum from dao to validators in the allocation",
+      "name the three members of con_foundation",
       "publish the approved bootstrap peer addresses",
       "refresh node_release_manifest and image pins from the stable release train",
-      "fill account_registry with policy version 2 and the key record of every operator, reward account, role and funded account except the old addresses that its legacy list lets upgrade, and genesis_consensus_keys with one ML-DSA-65 key per operator",
+      "fill account_registry with policy version 2 and the key record of every operator, reward account, foundation member, role and funded account except the old addresses that its legacy list lets upgrade, and genesis_consensus_keys with one ML-DSA-65 key per operator",
       "rehearse a spend from those accounts and both disabled legacy verification paths",
       "pin genesis_sha256 to the final config/genesis.json and publish the digest through a separate channel"
     ]

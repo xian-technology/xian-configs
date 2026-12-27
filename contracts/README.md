@@ -14,6 +14,7 @@ bundles that select and configure them.
 - `time_checkpoints.s.py` — trusted block times for other contracts
 - `con_nameservice.s.py`, `con_pairs.s.py`, `con_dex.s.py`, `con_dex_helper.s.py`,
   `con_dao_power.s.py`, `con_dao_factory.s.py` — copies of product contracts
+- `con_foundation.s.py` — the DAO of the Xian Foundation, only in the mainnet bundle
 - `con_native_shielded_pool.s.py` — private payments, only in the `local-matrict` bundle
 - `contracts_*.json` — the genesis bundles
 - `product_contracts.json`, `mainnet_allocations.json` — pins of the copies, and the draft
@@ -50,8 +51,8 @@ bundles that select and configure them.
   manager of a contract in its `constructor_args`. The genesis builder refuses a
   bundle in which `sys` gets a role or a balance. A fresh localnet gives the
   roles of `local_founder_account` to its own founder.
-- The draft mainnet bundle names the foundation owner as nameservice manager and
-  DEX owner, and keeps name registration closed. Both accounts can hand their
+- The draft mainnet bundle names its placeholder validator as nameservice manager
+  and DEX owner, and keeps name registration closed. Both accounts can hand their
   role over later, and the successor has to accept it. The last validation before mainnet requires a
   custody record or deployed code for each of them.
 - `con_dao_power` and `con_dao_factory` have no manager. The bundles fix how long
@@ -61,7 +62,8 @@ bundles that select and configure them.
   balances. Run `../scripts/sync-mainnet-allocations.py` after editing it, then
   validate with `../scripts/validate-manifests.py`. Each holder appears once,
   as a lowercase 64-hex account key or a system contract name (a `con_` name
-  is refused: its first deployer would own the balance), with its balance as a
+  other than `con_foundation`, which genesis deploys, is refused: its first
+  deployer would own the balance), with its balance as a
   plain decimal string (no sign or exponent, at most 30 fractional digits).
   Version 1 accepts only XIAN balances. Additional asset fields are rejected.
   Compare the holder count and total supply from the sync with the source
@@ -69,9 +71,8 @@ bundles that select and configure them.
   checks every rendered XIAN balance and total supply against the allocation
   file. For final mainnet, validation checks that every funded named
   account has compiled code in the pinned genesis. Separately verify that
-  its spend policy works. The draft gives 99,999,999.90 XIAN to `dao`, and
-  validators pay from it with a `dao_payout` vote, which runs seven days
-  later unless enough of them cancel it.
+  its spend policy works. Validators pay from the share of `dao` with a
+  `dao_payout` vote, which runs seven days later unless enough of them cancel it.
   Final validation also requires strict account policy v2 in the rendered
   genesis. The draft bundle supplies no account registry, so changing
   only the manifest status and digest cannot qualify it for launch.
@@ -154,6 +155,44 @@ the proposal's status: `scheduled` for an upgrade, `applied` for a cancel
 rules reject it. For example, an approval later than `min_lead_blocks` before
 the activation height is refused. Contracts cannot read the schedule; clients
 query `/execution_schedule` and `/protocol_status` on a node.
+
+## Shares at launch
+
+The supply is always 111,111,111 XIAN. The sync, the cutover tool and the validation
+refuse another sum.
+
+| Holder | XIAN | For |
+|---|---|---|
+| `con_foundation` | 1,000,000 | the Xian Foundation |
+| `validators` | 500,000 for each of up to five first validators | the bonus stakes of `genesis_bonuses` |
+| old addresses | their old balance, and top-ups | see [below](#balances-of-the-old-network) |
+| `dao` | everything else | votes of the validators |
+
+A bonus is the whole first stake of a validator. It stays staked for a year:
+[Bonus of the first validators](../docs/VALIDATOR_DELEGATION.md#bonus-of-the-first-validators).
+
+`con_foundation` runs the source that `con_dao_factory` deploys, and
+`sync-product-contracts.py` keeps the two equal. It also owns `foundation`, so a share
+of the fees that validators vote for the foundation goes to `con_foundation`.
+Its three members have one vote each:
+
+| Rule | Value | Meaning |
+|---|---|---|
+| `early_close` | true | two votes for a payment end the vote |
+| `delay_seconds` | 0 | then anybody can execute it at once |
+| `quorum_percent`, `approval_percent` | 60 | one vote alone never pays |
+| `voting_seconds` | 604,800 | a proposal without two votes ends after seven days |
+| `quorum_votes`, `proposal_votes` | 0 | always so for members with seats |
+
+An abstention counts for the quorum. One vote for a payment and one abstention
+therefore approve it after seven days, so vote against what you don't want.
+Two members can replace the third with two calls of
+`con_dao_power.set_seats` in one proposal. A replaced member still has a vote on
+proposals that were open before, so settle those first.
+
+The draft names people who don't exist: one validator and three members whose
+keys everybody can make. Final validation refuses all four, and requires a public
+key record for every operator and member.
 
 ## Balances of the old network
 

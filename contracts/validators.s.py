@@ -281,7 +281,6 @@ def seed(
     genesis_consensus_keys: dict = None,
     genesis_self_bonds: dict = None,
     genesis_bonuses: dict = None,
-    allow_unbonded_rehearsal: bool = False,
 ):
     assert is_number(genesis_registration_fee), "registration_fee must be numeric."
     assert genesis_registration_fee > 0, "registration_fee <= 0"
@@ -328,7 +327,6 @@ def seed(
         nodes=genesis_nodes,
         bonds=genesis_self_bonds,
         bonuses=genesis_bonuses,
-        rehearsal=allow_unbonded_rehearsal,
     )
     if genesis_bonuses is not None:
         bonus_free_at.set(now + datetime.timedelta(days=BONUS_LOCK_DAYS))
@@ -356,7 +354,7 @@ def seed(
         if genesis_self_bonds is not None:
             self_bond[node] = genesis_self_bonds[node]
         total_delegated[node] = 0
-        if selection_mode == "manual" and not allow_unbonded_rehearsal:
+        if selection_mode == "manual":
             require_min_bonds(node)
         requested_power[node] = resolve_requested_power(
             node,

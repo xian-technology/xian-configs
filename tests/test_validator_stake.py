@@ -25,7 +25,8 @@ class Chain:
         self.now, self.height = START, 1
         bundle = json.loads((CONTRACTS_DIR / "contracts_mainnet.json").read_text())
         [args] = [c["constructor_args"] for c in bundle["contracts"] if c["name"] == "validators"]
-        args = {key: value for key, value in args.items() if key != "allow_unbonded_rehearsal"} | {
+        args |= {
+            "genesis_bonuses": None,
             "genesis_nodes": FOUNDERS,
             "genesis_powers": None,
             "genesis_reward_keys": None,

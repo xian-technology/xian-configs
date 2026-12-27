@@ -7,8 +7,10 @@ import re
 from fractions import Fraction
 from pathlib import Path
 
+from foundation_contract import FOUNDATION as FOUNDATION_SOURCE
+from foundation_contract import foundation_source
 from generate_token_factory_artifacts import verify_token_factory_artifacts
-from mainnet_allocations import ACCOUNT_KEY, load_allocation_balances
+from mainnet_allocations import ACCOUNT_KEY, FOUNDATION, load_allocation_balances, require_supply
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.numeric_wire import decode_wire_numbers
 
@@ -49,6 +51,30 @@ MAINNET_ROSTER_POLICY = {
     "min_total_bond": 500000,
 }
 MAINNET_EQUAL_POWER = 10
+# The first validators start with this much stake from the treasury.
+MAINNET_BONUS = 500_000
+MAINNET_MAX_BONUSES = 5
+FOUNDATION_BALANCE = 1_000_000
+FOUNDATION_MEMBERS = 3
+FOUNDATION_SEAT_PREFIX = f"con_dao_power.units:seat-{FOUNDATION}:"
+# Two of three votes for a payment end the vote, and it can run at once.
+FOUNDATION_RULES = {
+    "voting_seconds": 604800,
+    "delay_seconds": 0,
+    "quorum_percent": 60,
+    "quorum_votes": 0,
+    "approval_percent": 60,
+    "proposal_votes": 0,
+    "early_close": True,
+}
+# The people of the draft. The three members are the keys of the seeds 1, 2 and 3
+# (one byte, repeated), so everybody can sign for them.
+MAINNET_PLACEHOLDERS = {
+    CANONICAL_MAINNET_BOOTSTRAP_VALIDATOR,
+    "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+    "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+}
 RELEASE_FINALIZATION_ITEM = (
     "refresh node_release_manifest and image pins from the stable release train"
 )
@@ -114,7 +140,9 @@ def find_contract(
 def load_mainnet_allocations() -> dict[str, str]:
     allocation_path = REPO_ROOT / "contracts" / "mainnet_allocations.json"
     try:
-        return load_allocation_balances(allocation_path)
+        balances = load_allocation_balances(allocation_path)
+        require_supply(balances)
+        return balances
     except ValueError as exc:
         raise SystemExit(f"invalid mainnet allocation: {exc}") from exc
 
@@ -348,6 +376,42 @@ def validate_validator_coordinator(contracts: list[dict], *, bundle_path: Path) 
         )
 
 
+def _validate_foundation(contracts: list[dict], *, bundle_path: Path) -> None:
+    dao, owned = (
+        find_contract(contracts, name, bundle_path=bundle_path)["constructor_args"]
+        for name in (FOUNDATION, "foundation")
+    )
+    if owned["vk"] != FOUNDATION:
+        raise SystemExit(f"mainnet foundation must belong to {FOUNDATION} in {bundle_path}")
+    seats = dao["seats"]
+    if len(seats) != FOUNDATION_MEMBERS or any(
+        not ACCOUNT_KEY.fullmatch(member) or type(votes) is not int or votes != 1
+        for member, votes in seats.items()
+    ):
+        raise SystemExit(
+            f"{FOUNDATION} needs {FOUNDATION_MEMBERS} members with one vote each in {bundle_path}"
+        )
+    if json.dumps(dao["settings"], sort_keys=True) != json.dumps(FOUNDATION_RULES, sort_keys=True):
+        raise SystemExit(f"{FOUNDATION} must have the rules {FOUNDATION_RULES} in {bundle_path}")
+
+
+def validate_launch_shares(contracts: list[dict], *, bundle_path: Path) -> None:
+    """Who starts with XIAN of the treasury: the foundation and the first validators."""
+    _validate_foundation(contracts, bundle_path=bundle_path)
+    roster = find_contract(contracts, "validators", bundle_path=bundle_path)["constructor_args"]
+    bonuses = roster.get("genesis_bonuses") or {}
+    if len(bonuses) > MAINNET_MAX_BONUSES or any(
+        type(bonus) is not int or bonus != MAINNET_BONUS for bonus in bonuses.values()
+    ):
+        raise SystemExit(
+            f"mainnet gives at most {MAINNET_MAX_BONUSES} validators a bonus of exactly "
+            f"{MAINNET_BONUS} in {bundle_path}"
+        )
+    balances = load_mainnet_allocations()
+    if Fraction(balances.get(FOUNDATION, 0)) != FOUNDATION_BALANCE:
+        raise SystemExit(f"{FOUNDATION} must start with {FOUNDATION_BALANCE} XIAN")
+
+
 def validate_product_contracts() -> None:
     """Every bundle deploys the pinned product contracts, from their pinned source."""
     contracts_dir = REPO_ROOT / "contracts"
@@ -359,6 +423,13 @@ def validate_product_contracts() -> None:
                 f"{source_path.name} differs from its pin in product_contracts.json; "
                 "run sync-product-contracts.py"
             )
+    if (contracts_dir / FOUNDATION_SOURCE).read_text(encoding="utf-8") != foundation_source(
+        contracts_dir
+    ):
+        raise SystemExit(
+            f"{FOUNDATION_SOURCE} differs from what the DAO factory deploys; "
+            "run sync-product-contracts.py"
+        )
     for bundle_name in ACTIVE_BUNDLE_NAMES:
         bundle_path = contracts_dir / f"contracts_{bundle_name}.json"
         contracts = json.loads(bundle_path.read_text(encoding="utf-8"))["contracts"]
@@ -443,6 +514,7 @@ def validate_contract_bundles() -> None:
         )
 
         if bundle_name == "mainnet":
+            validate_launch_shares(contracts, bundle_path=bundle_path)
             validate_explicit_genesis_key_maps(
                 label="canonical mainnet",
                 constructor_args=constructor_args,
@@ -585,6 +657,25 @@ def _validate_genesis_roster(state: dict) -> None:
     _validate_genesis_stake(state, members)
 
 
+def _validate_people(state: dict) -> None:
+    """Every operator and member is a real person with a public key record."""
+    members = [
+        key.removeprefix(FOUNDATION_SEAT_PREFIX)
+        for key in state
+        if key.startswith(FOUNDATION_SEAT_PREFIX)
+    ]
+    for member in members:
+        if not state.get(f"{RECORD_PREFIX}{member}"):
+            raise SystemExit(f"final mainnet foundation member {member} lacks a custody record")
+    roster = state["validators.active_validators"]
+    rewarded = [state.get(f"validators.reward_keys:{validator}") for validator in roster]
+    managers = [state.get(role) for role in GENESIS_ROLES]
+    if placeholders := MAINNET_PLACEHOLDERS.intersection(
+        [*members, *roster, *rewarded, *managers]
+    ):
+        raise SystemExit(f"final mainnet still names placeholders: {sorted(placeholders)}")
+
+
 def validate_final_mainnet_genesis(genesis: dict) -> None:
     validate_named_holders(genesis)
     policy = validate_account_genesis(genesis["abci_genesis"])
@@ -599,6 +690,7 @@ def validate_final_mainnet_genesis(genesis: dict) -> None:
             state.get(f"{RECORD_PREFIX}{holder}") or state.get(f"{holder}.__xian_ir_v1__")
         ):
             raise SystemExit(f"final mainnet {role} lacks a custody record or deployed code")
+    _validate_people(state)
 
 
 def validate_rendered_allocations(genesis: dict) -> None:

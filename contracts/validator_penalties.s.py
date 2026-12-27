@@ -779,11 +779,8 @@ def policy_fits_members(changes: dict, members: list):
 
 
 @export
-def validate_genesis_stake(nodes: list, bonds: dict, bonuses: dict, rehearsal: bool):
+def validate_genesis_stake(nodes: list, bonds: dict, bonuses: dict):
     require_validators()
-    assert isinstance(rehearsal, bool), "Invalid rehearsal flag."
-    if rehearsal:
-        assert len(nodes) == 1 and bonds is None, "Rehearsal requires one unfunded node."
     for member in bonuses or {}:
         bonus = bonuses[member]
         assert is_integer(bonus) and 0 < bonus <= (bonds or {}).get(member, 0), (

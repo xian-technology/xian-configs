@@ -30,13 +30,13 @@ from mainnet_allocations import (  # noqa: E402
     MANGLED_KEY_LENGTH,
     load_allocation_balances,
     read_unique_json,
+    require_supply,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 SCHEMA = "xian.balance_snapshot.v1"
 ASSETS = ("XIAN", "USDC")
 UNIT = 10**30  # the VM keeps 30 fractional digits
-SUPPLY = 111_111_111 * UNIT
 DAO = "dao"
 # Entries whose balance is not carried over, by the reason.
 LEFT = ("uppercase", "invalid_key", "contract_name")
@@ -118,17 +118,13 @@ def _upgrade_cost(transition_chi: int, chi_per_xian: int, minimum: int) -> int:
     return cost
 
 
-def load_shares(path: Path, holders: dict, records: dict, foundation: str) -> dict[str, int]:
-    shares = {name: units(amount, name) for name, amount in load_allocation_balances(path).items()}
-    if sum(shares.values()) != SUPPLY:
-        raise ValueError(f"the shares in {path} do not add up to {text(SUPPLY)}")
-    for address in sorted(filter(ACCOUNT_KEY.fullmatch, shares.keys() - records.keys())):
-        # The output of a run has the holders in it. A second run would pay them twice.
-        if address != foundation:
-            raise ValueError(f"{path} already contains a holder: {address}")
-        if address in holders:
-            raise ValueError(f"{address} has a share and no key record, so it can't be listed")
-    return shares
+def load_shares(path: Path, records: dict) -> dict[str, int]:
+    shares = load_allocation_balances(path)
+    require_supply(shares)
+    # The output of a run has the holders in it. A second run would pay them twice.
+    if holders := sorted(filter(ACCOUNT_KEY.fullmatch, shares.keys() - records.keys())):
+        raise ValueError(f"{path} already contains a holder: {holders[0]}")
+    return {name: units(amount, name) for name, amount in shares.items()}
 
 
 def _pay(shares: dict[str, int], paid: dict[str, int]) -> dict[str, int]:
@@ -141,7 +137,7 @@ def _pay(shares: dict[str, int], paid: dict[str, int]) -> dict[str, int]:
         balances[DAO] = rest
     for address, amount in sorted(paid.items()):
         balances[address] = balances.get(address, 0) + amount
-    if sum(balances.values()) != SUPPLY:
+    if sum(balances.values()) != sum(shares.values()):
         raise AssertionError("the allocation does not add up to the supply")
     return balances
 
@@ -262,9 +258,6 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
                 "other_shares": {n: text(a) for n, a in sorted(shares.items()) if n != DAO},
                 "total": text(sum(balances.values())),
             },
-            "shares_without_record": sorted(
-                name for name in shares if ACCOUNT_KEY.fullmatch(name) and name not in records
-            ),
         },
     }
 
@@ -290,7 +283,7 @@ def _run(args: argparse.Namespace) -> dict:
         "chi_per_xian": contracts["chi_cost"]["initial_rate"],
         "sha256": hashlib.sha256(args.snapshot.read_bytes()).hexdigest(),
     }
-    shares = load_shares(args.base, holders, records, contracts["foundation"]["vk"])
+    shares = load_shares(args.base, records)
     return convert(source, holders, shares, records, options)
 
 

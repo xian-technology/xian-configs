@@ -2,7 +2,8 @@
 """Copy the product contracts of the genesis bundles from their own repositories.
 
 `contracts/product_contracts.json` pins every copy. The repository that owns a
-contract pins it as well, in its contract-bundle.json.
+contract pins it as well, in its contract-bundle.json. `con_foundation` runs the
+source that the copied DAO factory deploys.
 """
 
 from __future__ import annotations
@@ -10,7 +11,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+from foundation_contract import FOUNDATION, foundation_source  # noqa: E402
 
 CONTRACTS_DIR = Path(__file__).resolve().parents[1] / "contracts"
 WORKSPACE = CONTRACTS_DIR.parents[1]
@@ -45,11 +50,22 @@ def sync(contracts_dir: Path, workspace: Path, *, check: bool) -> list[str]:
     return changes
 
 
+def sync_foundation(contracts_dir: Path, *, check: bool) -> list[str]:
+    path = contracts_dir / FOUNDATION
+    source = foundation_source(contracts_dir)
+    if path.exists() and path.read_text(encoding="utf-8") == source:
+        return []
+    if not check:
+        path.write_text(source, encoding="utf-8")
+    return [f"{FOUNDATION} follows the DAO factory"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Synchronize the product contracts of genesis.")
     parser.add_argument("--check", action="store_true", help="fail if a copy is outdated")
     args = parser.parse_args()
     changes = sync(CONTRACTS_DIR, WORKSPACE, check=args.check)
+    changes += sync_foundation(CONTRACTS_DIR, check=args.check)
     print("\n".join(changes) or "the product contracts are current")
     return 1 if args.check and changes else 0
 

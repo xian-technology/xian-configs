@@ -9,8 +9,9 @@ Helpers that generate and validate the committed network assets.
   generated system assets, and contract bundles.
 - `sync-product-contracts.py` copies the nameservice, DEX and DAO contracts
   from the sibling checkouts `xian-contracts`, `xian-dex` and `xian-dao` and
-  updates their pins in `contracts/product_contracts.json`. `--check` only
-  reports outdated copies.
+  updates their pins in `contracts/product_contracts.json`. It also writes
+  `con_foundation.s.py`, which is the DAO source inside the copied factory
+  (`foundation_contract.py`). `--check` only reports outdated copies.
 - `generate_token_factory_artifacts.py --write` builds `token_factory.s.py` from the
   [templates](../contracts/templates/README.md). `--check` only verifies it.
 - `sync-mainnet-allocations.py` copies the accepted mainnet allocation source

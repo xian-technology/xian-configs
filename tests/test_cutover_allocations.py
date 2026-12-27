@@ -19,7 +19,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import cutover_allocations as cutover  # noqa: E402
 from mainnet_allocations import load_allocation_balances  # noqa: E402
 
-FOUNDATION = "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
+FOUNDATION = "con_foundation"
+# The other shares: the foundation and the bonus stake of the draft's one validator.
+SHARES = {FOUNDATION: "1000000", "validators": "500000"}
 # The identity point: hex like a key, but nobody can sign for it.
 NO_KEY = "01" + "00" * 31
 
@@ -78,8 +80,8 @@ def test_holders_are_paid_out_of_the_share_of_the_dao(run):
     files = run([(A, "1000.5", "0"), (B, "9.999", "3"), (C, "0", "12.25"), (D, "10", "0")])
     balances = load_allocation_balances(files["mainnet_allocations"])
     assert balances == {
-        FOUNDATION: "11111111.1",
-        "dao": "99998969.4",
+        **SHARES,
+        "dao": "109610080.5",
         A: "1000.5",
         B: "10",
         C: "10",
@@ -107,9 +109,9 @@ def test_holders_are_paid_out_of_the_share_of_the_dao(run):
     }
     assert report["supply"] == {
         "holders": "1030.5",
-        "dao_before": "99999999.9",
-        "dao_after": "99998969.4",
-        "other_shares": {FOUNDATION: "11111111.1"},
+        "dao_before": "109611111",
+        "dao_after": "109610080.5",
+        "other_shares": SHARES,
         "total": "111111111",
     }
     assert report["upgrade"] == {"transition_chi": 4096, "chi_per_xian": 500, "xian": "8.192"}
@@ -130,7 +132,7 @@ def test_small_balances_stay_out_unless_the_address_holds_usdc(run):
     files = run(rows)
     balances = load_allocation_balances(files["mainnet_allocations"])
     kept = {B: "10", C: "10", address(5): "10"}
-    assert balances == {FOUNDATION: "11111111.1", "dao": "99999969.9"} | kept
+    assert balances == SHARES | {"dao": "109611081"} | kept
     assert read(files["mainnet_account_registry"])["legacy"] == sorted(kept)
     assert read(files["usdc_balances"])["balances"] == {C: "1", address(5): "0.75"}
     report = read(files["report"])
@@ -194,7 +196,7 @@ def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
     ]
     files = run(rows)
     balances = load_allocation_balances(files["mainnet_allocations"])
-    assert balances == {FOUNDATION: "11111111.1", "dao": "99999949.9", A: "50"}
+    assert balances == SHARES | {"dao": "109611061", A: "50"}
     assert read(files["mainnet_account_registry"])["legacy"] == [A]
     assert read(files["usdc_balances"])["balances"] == {A: "1"}
     left = read(files["report"])["not_carried"]
@@ -212,22 +214,46 @@ def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
 def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(run):
     record = {"version": 1}
     files = run(
-        [(FOUNDATION, "14", "0"), (A, "1", "2"), (B, "9", "0")],
-        records={FOUNDATION: record, A: record, B: record, D: record},
+        [(C, "14", "0"), (A, "1", "2"), (B, "9", "0")],
+        records={C: record, A: record, B: record, D: record},
     )
     balances = load_allocation_balances(files["mainnet_allocations"])
-    assert balances == {FOUNDATION: "11111125.1", "dao": "99999984.9", A: "1"}
+    assert balances == SHARES | {"dao": "109611096", A: "1", C: "14"}
     registry = read(files["mainnet_account_registry"])
-    assert registry["legacy"] == [] and set(registry["records"]) == {FOUNDATION, A, B, D}
+    assert registry["legacy"] == [] and set(registry["records"]) == {A, B, C, D}
     assert "enrollment_open" not in registry["policy"]
     report = read(files["report"])
     assert report["with_record"] == {"addresses": 2, "xian": "15", "usdc": "2"}
     assert report["ignored"] == {"addresses": 1, "xian": "9", "usdc": "0"}
 
 
-def test_a_share_of_a_holder_needs_a_record(run):
-    with pytest.raises(SystemExit, match=f"{FOUNDATION} has a share and no key record"):
-        run([(FOUNDATION, "4", "0")])
+def test_a_share_of_a_holder_needs_a_record(run, tmp_path):
+    base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())
+    base["currency"]["balances"] |= {A: "11", "dao": "109611100"}
+    path = tmp_path / "with-a-key.json"
+    path.write_text(json.dumps(base))
+    with pytest.raises(SystemExit, match=f"already contains a holder: {A}"):
+        run([(A, "4", "0")], base_path=path)
+    files = run([(A, "4", "1")], base_path=path, records={A: {"version": 1}})
+    assert load_allocation_balances(files["mainnet_allocations"])[A] == "15"
+
+
+def test_five_bonuses_and_the_foundation_are_shares_before_the_holders_are_paid(run, tmp_path):
+    base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())
+    base["currency"]["balances"] = {
+        FOUNDATION: "1000000",
+        "validators": "2500000",
+        "dao": "107611111",
+    }
+    path = tmp_path / "five.json"
+    path.write_text(json.dumps(base))
+    files = run([(A, "111", "0")], base_path=path)
+    assert load_allocation_balances(files["mainnet_allocations"]) == {
+        FOUNDATION: "1000000",
+        "validators": "2500000",
+        "dao": "107611000",
+        A: "111",
+    }
 
 
 def test_two_runs_and_another_order_give_the_same_bytes(run):
@@ -248,7 +274,7 @@ def test_thirty_digits_survive(run):
     files = run([(A, "20" + dust[1:], dust), (B, dust, "1")])
     balances = load_allocation_balances(files["mainnet_allocations"])
     assert balances[A] == "20" + dust[1:] and balances[B] == "10"
-    assert balances["dao"] == "99999969." + "8" + "9" * 29
+    assert balances["dao"] == "109611080." + "9" * 30
     assert sum(map(Fraction, balances.values())) == 111_111_111
 
 
@@ -281,13 +307,13 @@ def test_the_price_of_an_upgrade_is_rounded_up():
 
 
 def test_the_holders_cannot_take_more_than_the_dao_has(run):
-    files = run([(A, "99999999.90", "0")])
+    files = run([(A, "109611111", "0")])
     assert "dao" not in load_allocation_balances(files["mainnet_allocations"])
     with pytest.raises(SystemExit, match="share of the DAO"):
-        run([(A, "99999999.91", "0")])
+        run([(A, "109611111.01", "0")])
     # The top-up counts too.
     with pytest.raises(SystemExit, match="share of the DAO"):
-        run([(A, "99999999.90", "0"), (B, "0", "1")])
+        run([(A, "109611111", "0"), (B, "0", "1")])
 
 
 @pytest.mark.parametrize(
@@ -326,7 +352,7 @@ def test_the_result_cannot_be_the_base_of_another_run(run):
 def test_a_base_with_another_supply_is_refused(run, tmp_path):
     other = tmp_path / "other.json"
     base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())
-    base["currency"]["balances"]["dao"] = "99999999.91"
+    base["currency"]["balances"]["dao"] = "109611111.01"
     other.write_text(json.dumps(base))
     with pytest.raises(SystemExit, match="111111111"):
         run([(A, "50", "0")], base_path=other)
@@ -341,9 +367,12 @@ def test_the_output_builds_a_genesis_in_which_the_holders_can_upgrade(run, tmp_p
     from xian_accounts import hybrid
     from xian_py.account_master import MasterAccountTransitionDraft
 
-    record = MasterAccountTransitionDraft("xian-mainnet-1", FOUNDATION, 0).active["record"]
+    bundle = read(ROOT / "contracts" / "contracts_mainnet.json")
+    [roster] = [c["constructor_args"] for c in bundle["contracts"] if c["name"] == "validators"]
+    [operator] = roster["genesis_nodes"]
+    record = MasterAccountTransitionDraft("xian-mainnet-1", operator, 0).active["record"]
     rows = [(A, "50", "1"), (B, "0", "3"), ("con_pairs", "5", "0")]
-    files = run(rows, records={FOUNDATION: record})
+    files = run(rows, records={operator: record})
 
     contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
     for name in ("mainnet_allocations", "mainnet_account_registry"):
@@ -365,7 +394,6 @@ def test_the_output_builds_a_genesis_in_which_the_holders_can_upgrade(run, tmp_p
     bundle_path = contracts / "contracts_mainnet.json"
     bundle = read(bundle_path)
     [roster] = [c["constructor_args"] for c in bundle["contracts"] if c["name"] == "validators"]
-    [operator] = roster["genesis_nodes"]
     roster["genesis_consensus_keys"] = {operator: hybrid.backend().generate_keypair()[0].hex()}
     bundle_path.write_text(json.dumps(bundle))
     manifest = read(ROOT / "networks" / "mainnet" / "manifest.json")
@@ -384,5 +412,5 @@ def test_the_output_builds_a_genesis_in_which_the_holders_can_upgrade(run, tmp_p
         balance = state[f"currency.balances:{holder}"]
         text = balance["__fixed__"] if isinstance(balance, dict) else str(balance)
         assert Fraction(text) == int(amount)
-    assert f"_accounts.legacy:{FOUNDATION}" not in state
+    assert f"_accounts.legacy:{operator}" not in state
     assert "currency.balances:con_pairs" not in state
