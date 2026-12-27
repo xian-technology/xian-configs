@@ -70,7 +70,8 @@ bundles that select and configure them.
   file. For final mainnet, validation checks that every funded named
   account has compiled code in the pinned genesis. Separately verify that
   its spend policy works. The draft gives 99,999,999.90 XIAN to `dao`, and
-  validators pay from it with a `dao_payout` vote.
+  validators pay from it with a `dao_payout` vote, which runs seven days
+  later unless enough of them cancel it.
   Final validation also requires strict account policy v2 in the rendered
   genesis. The draft bundle supplies no account registry, so changing
   only the manifest status and digest cannot qualify it for launch.

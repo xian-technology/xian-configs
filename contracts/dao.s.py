@@ -1,20 +1,97 @@
+# The network treasury. The validators approve a payout with a `dao_payout` vote.
+# It can run seven days later, so that a mistake or stolen keys can be noticed.
 CONTROL_CONTRACT = "validators"
+PAYOUT_DELAY_DAYS = 7
+
+STATUS_WAITING = "waiting"
+STATUS_PAID = "paid"
+STATUS_CANCELLED = "cancelled"
+
+proposals = ForeignHash(foreign_contract=CONTROL_CONTRACT, foreign_name="votes")
+vote_weights = ForeignHash(
+    foreign_contract=CONTROL_CONTRACT, foreign_name="vote_weights"
+)
+
+payouts = Hash()
+cancel_weights = Hash(default_value=0)
+has_cancelled = Hash(default_value=False)
+
+PayoutEvent = LogEvent(
+    "TreasuryPayout",
+    {
+        "proposal_id": {"type": int, "idx": True},
+        "status": {"type": str, "idx": True},
+        "to": {"type": str, "idx": True},
+        "contract_name": str,
+        "amount": (int, decimal),
+    },
+)
 
 
-def require_control_contract():
-    assert ctx.caller == CONTROL_CONTRACT, "Only validators can transfer DAO funds."
+def require_waiting(proposal_id: int):
+    payout = payouts[proposal_id]
+    assert payout is not None and payout["status"] == STATUS_WAITING, (
+        "No waiting payout."
+    )
+    return payout
+
+
+def store_payout(proposal_id: int, payout: dict, status: str):
+    payout["status"] = status
+    payouts[proposal_id] = payout
+    PayoutEvent(
+        {
+            "proposal_id": proposal_id,
+            "status": status,
+            "to": payout["to"],
+            "contract_name": payout["contract_name"],
+            "amount": payout["amount"],
+        }
+    )
+    return payout
 
 
 @export
-def transfer_from_dao(args: dict):
-    require_control_contract()
-    contract_name = args.get('contract_name')
-    amount = args.get('amount')
-    to = args.get('to')
-    
-    assert contract_name is not None, 'Contract name is required'
-    assert amount > 0, 'Amount must be greater than 0'
-    assert to is not None, 'To is required'
-    
-    contract = importlib.import_module(contract_name)
-    contract.transfer(amount=amount, to=to)
+def schedule_payout(proposal_id: int, args: dict):
+    assert ctx.caller == CONTROL_CONTRACT, "Only validators can transfer DAO funds."
+    payout = {
+        "contract_name": args["contract_name"],
+        "amount": args["amount"],
+        "to": args["to"],
+        "payable_at": now + datetime.timedelta(days=PAYOUT_DELAY_DAYS),
+    }
+    return store_payout(proposal_id, payout, STATUS_WAITING)
+
+
+# Anyone may start a payout that is due. One that fails keeps waiting.
+@export
+def pay(proposal_id: int):
+    payout = require_waiting(proposal_id)
+    assert now >= payout["payable_at"], "A payout runs seven days after its approval."
+    store_payout(proposal_id, payout, STATUS_PAID)
+    token = importlib.import_module(payout["contract_name"])
+    token.transfer(amount=payout["amount"], to=payout["to"])
+    return payout
+
+
+# The voting power of the proposal counts, also of validators removed since. As
+# much as could have rejected the vote cancels the payout until it has run.
+@export
+def cancel_payout(proposal_id: int):
+    payout = require_waiting(proposal_id)
+    weight = vote_weights[proposal_id, ctx.caller]
+    assert weight, "Only validators of the vote can cancel."
+    assert not has_cancelled[proposal_id, ctx.caller], "Already cancelled by you."
+
+    has_cancelled[proposal_id, ctx.caller] = True
+    cancel_weights[proposal_id] += weight
+    proposal = proposals[proposal_id]
+    left = proposal["total_weight_snapshot"] - cancel_weights[proposal_id]
+    if left < proposal["required_yes_weight"]:
+        return store_payout(proposal_id, payout, STATUS_CANCELLED)
+    return payout
+
+
+@export
+def get_payout(proposal_id: int):
+    return payouts[proposal_id]

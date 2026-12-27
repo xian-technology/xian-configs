@@ -39,6 +39,7 @@ def submit_contract(
     name: str,
     file_name: str,
     constructor_args=None,
+    owner=None,
 ):
     if (
         name == "validators"
@@ -53,51 +54,137 @@ def submit_contract(
         source,
         name=name,
         constructor_args=constructor_args or {},
+        owner=owner,
     )
     return client.get_contract_proxy(name)
 
 
-def test_dao_payout_requires_validators(client):
-    currency = submit_contract(
-        client,
-        "currency",
-        "currency.s.py",
-        CURRENCY_ARGS,
+NODES = [character * 64 for character in "12345"]
+APPROVED_AT = Datetime(2027, 1, 1)
+PAYABLE_AT = Datetime(2027, 1, 8)
+
+
+@pytest.fixture
+def treasury(client):
+    """A payout of 100 XIAN to alice that four of five equal validators approved."""
+    currency, validators = _deploy_validators(client, {"genesis_nodes": NODES})
+    dao = client.get_contract_proxy("dao")
+    _approve_payout(validators)
+    return currency, validators, dao
+
+
+def _approve_payout(validators, amount=100, to="alice"):
+    at = {"environment": {"now": APPROVED_AT}}
+    proposal = validators.propose_vote(
+        type_of_vote="dao_payout",
+        arg={"contract_name": "currency", "amount": amount, "to": to},
+        signer=NODES[0],
+        **at,
     )
+    proposal_id = validators.total_votes.get()
+    for node in NODES[1:4]:
+        assert proposal["finalized"] is False
+        proposal = validators.vote(proposal_id=proposal_id, vote="yes", signer=node, **at)
+    assert proposal["status"] == "approved"
+    return proposal_id
+
+
+def _pay(dao, now=PAYABLE_AT, proposal_id=1, signer="anyone"):
+    return dao.pay(proposal_id=proposal_id, signer=signer, environment={"now": now})
+
+
+def test_only_an_approved_vote_schedules_a_payout(client):
+    submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
     dao = submit_contract(client, "dao", "dao.s.py")
+    payment = {"contract_name": "currency", "amount": 10, "to": "alice"}
 
-    with pytest.raises(AssertionError, match="Only validators"):
-        dao.transfer_from_dao(
-            args={"contract_name": "currency", "amount": 10, "to": "alice"},
-            signer="alice",
-        )
+    for signer in ("alice", "governance"):
+        with pytest.raises(AssertionError, match="Only validators"):
+            dao.schedule_payout(proposal_id=1, args=payment, signer=signer)
+    with pytest.raises(AssertionError, match="No waiting payout"):
+        _pay(dao)
 
+
+def test_a_payout_waits_seven_days_and_runs_once(treasury):
+    currency, _, dao = treasury
+    held = currency.balance_of(address="dao")
+    assert dao.get_payout(proposal_id=1) == {
+        "contract_name": "currency",
+        "amount": 100,
+        "to": "alice",
+        "payable_at": PAYABLE_AT,
+        "status": "waiting",
+    }
+
+    with pytest.raises(AssertionError, match="seven days"):
+        _pay(dao, Datetime(2027, 1, 7, 23, 59, 59))
     assert currency.balance_of(address="alice") == 0
-    assert currency.balance_of(address="dao") == Decimal("33333333.3")
 
-    dao.transfer_from_dao(
-        args={"contract_name": "currency", "amount": 10, "to": "alice"},
-        signer="validators",
-    )
+    assert _pay(dao)["status"] == "paid"
+    assert currency.balance_of(address="alice") == 100
+    assert currency.balance_of(address="dao") == held - 100
+    with pytest.raises(AssertionError, match="No waiting payout"):
+        _pay(dao)
+    with pytest.raises(AssertionError, match="No waiting payout"):
+        dao.cancel_payout(proposal_id=1, signer=NODES[0])
 
-    assert currency.balance_of(address="alice") == 10
-    assert currency.balance_of(address="dao") == Decimal("33333323.3")
+
+def test_as_many_validators_as_could_reject_the_vote_can_cancel(treasury):
+    currency, validators, dao = treasury
+    # The rest removed them after the vote: they can still cancel.
+    for member in (NODES[4], NODES[3]):
+        validators.propose_vote(type_of_vote="remove_member", arg=member, signer=NODES[0])
+        for node in NODES[1:4]:
+            if validators.get_vote(proposal_id=validators.total_votes.get())["finalized"]:
+                break
+            validators.vote(
+                proposal_id=validators.total_votes.get(), vote="yes", signer=node
+            )
+    assert validators.get_members() == NODES[:3]
+
+    # One voted against the payout by not voting, the other had voted for it.
+    assert dao.cancel_payout(proposal_id=1, signer=NODES[4])["status"] == "waiting"
+    with pytest.raises(AssertionError, match="Already"):
+        dao.cancel_payout(proposal_id=1, signer=NODES[4])
+    with pytest.raises(AssertionError, match="Only validators"):
+        dao.cancel_payout(proposal_id=1, signer="alice")
+    assert dao.cancel_payout(proposal_id=1, signer=NODES[3])["status"] == "cancelled"
+
+    with pytest.raises(AssertionError, match="No waiting payout"):
+        _pay(dao)
+    assert currency.balance_of(address="alice") == 0
 
 
-def test_dao_payout_waits_for_the_fourth_of_five_validators(client):
-    nodes = [character * 64 for character in "12345"]
-    currency, validators = _deploy_validators(client, {"genesis_nodes": nodes})
-    treasury = currency.balance_of(address="dao")
-    payment = {"contract_name": "currency", "amount": treasury - 1, "to": "con_team_dao"}
+def test_payouts_wait_and_are_cancelled_independently(treasury):
+    currency, validators, dao = treasury
+    validators.propose_vote(type_of_vote="remove_member", arg=NODES[4], signer=NODES[0])
+    for node in NODES[1:4]:
+        validators.vote(proposal_id=2, vote="yes", signer=node)
+    second = _approve_payout(validators, amount=7, to="bob")
 
-    validators.propose_vote(type_of_vote="dao_payout", arg=payment, signer=nodes[0])
-    for node in nodes[1:3]:
-        validators.vote(proposal_id=1, vote="yes", signer=node)
-    assert currency.balance_of(address="con_team_dao") == 0
+    # The removed validator had no vote on the second payout. One of four could
+    # have rejected it, but only two of five the first.
+    with pytest.raises(AssertionError, match="Only validators"):
+        dao.cancel_payout(proposal_id=second, signer=NODES[4])
+    assert dao.cancel_payout(proposal_id=second, signer=NODES[0])["status"] == "cancelled"
+    assert dao.cancel_payout(proposal_id=1, signer=NODES[0])["status"] == "waiting"
 
-    validators.vote(proposal_id=1, vote="yes", signer=nodes[3])
-    assert currency.balance_of(address="con_team_dao") == treasury - 1
-    assert currency.balance_of(address="dao") == 1
+    _pay(dao)
+    assert currency.balance_of(address="alice") == 100
+    assert currency.balance_of(address="bob") == 0
+
+
+def test_a_payout_the_treasury_cannot_cover_keeps_waiting(client):
+    currency, validators = _deploy_validators(client, {"genesis_nodes": NODES})
+    dao = client.get_contract_proxy("dao")
+    held = currency.balance_of(address="dao")
+    _approve_payout(validators, amount=held + 1)
+
+    with pytest.raises(AssertionError, match="Not enough coins"):
+        _pay(dao)
+    currency.transfer(amount=1, to="dao", signer="founder")
+    _pay(dao)
+    assert currency.balance_of(address="alice") == held + 1
 
 
 @pytest.mark.parametrize(
@@ -332,9 +419,21 @@ def test_rewards_seed_and_update_reject_invalid_splits(client, split, message):
     assert rewards.current_value() == initial
 
 
+def _genesis_owner(name):
+    owners = {
+        entry["owner"]
+        for bundle in CONTRACTS_DIR.glob("contracts_*.json")
+        for entry in json.loads(bundle.read_text())["contracts"]
+        if entry["name"] == name
+    }
+    [owner] = owners
+    return owner
+
+
 def _deploy_validators(client, constructor_args=None):
     submit_contract(client, "currency", "currency.s.py", CURRENCY_ARGS)
-    submit_contract(client, "dao", "dao.s.py")
+    # Only its owner can call a contract that has one, so deploy it as genesis does.
+    submit_contract(client, "dao", "dao.s.py", owner=_genesis_owner("dao"))
     submit_contract(client, "rewards", "rewards.s.py")
     submit_contract(client, "chi_cost", "chi_cost.s.py", {"initial_rate": 20})
     validators = submit_contract(

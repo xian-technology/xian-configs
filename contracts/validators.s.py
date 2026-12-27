@@ -1906,7 +1906,7 @@ def finalize_vote(proposal_id: int, current_vote: dict):
     elif vote_type == "reward_change":
         rewards.set_value(new_value=arg)
     elif vote_type == "dao_payout":
-        dao.transfer_from_dao(args=arg)
+        dao.schedule_payout(proposal_id=proposal_id, args=arg)
     elif vote_type == "chi_cost_change":
         chi_cost.set_value(new_value=arg)
     elif vote_type == "change_registration_fee":

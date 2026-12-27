@@ -57,7 +57,7 @@
     },
     {
       "name": "dao",
-      "owner": "validators",
+      "owner": null,
       "constructor_args": null
     },
     {
