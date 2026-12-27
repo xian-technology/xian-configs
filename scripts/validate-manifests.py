@@ -206,6 +206,24 @@ def _is_positive_ratio(numerator: object, denominator: object) -> bool:
     )
 
 
+def _validate_governance_thresholds(label: str, governance_args: dict, bundle_path: Path) -> None:
+    thresholds = {}
+    for level in ("approval", "emergency"):
+        ratio = [governance_args[f"{level}_threshold_{part}"] for part in ("numerator", "denominator")]
+        if not _is_positive_ratio(*ratio):
+            raise SystemExit(
+                f"{label} governance {level} threshold must be a valid positive ratio in {bundle_path}"
+            )
+        thresholds[level] = Fraction(*ratio)
+    # An approved change can rewrite any state, so it needs as many votes as a block.
+    if thresholds["approval"] <= Fraction(2, 3):
+        raise SystemExit(f"{label} governance approval threshold must be more than two thirds in {bundle_path}")
+    if thresholds["emergency"] < thresholds["approval"]:
+        raise SystemExit(
+            f"{label} governance emergency threshold must not be below the approval threshold in {bundle_path}"
+        )
+
+
 def validate_governance_config(
     *,
     label: str,
@@ -234,13 +252,7 @@ def validate_governance_config(
         raise SystemExit(
             f"{label} governance membership_contract_name must be validators in {bundle_path}"
         )
-    for level in ("approval", "emergency"):
-        numerator = governance_args[f"{level}_threshold_numerator"]
-        denominator = governance_args[f"{level}_threshold_denominator"]
-        if not _is_positive_ratio(numerator, denominator):
-            raise SystemExit(
-                f"{label} governance {level} threshold must be a valid positive ratio in {bundle_path}"
-            )
+    _validate_governance_thresholds(label, governance_args, bundle_path)
     for key in (
         "proposal_expiry_days",
         "min_patch_delay_blocks",

@@ -384,6 +384,37 @@ def test_canonical_governance_numeric_parameters_must_be_positive_integers(key, 
 
 
 @pytest.mark.parametrize(
+    ("approval", "emergency", "message"),
+    [
+        ((4, 5), (4, 5), None),
+        ((67, 100), (1, 1), None),
+        ((2, 3), (1, 1), "approval threshold must be more than two thirds"),
+        ((1, 5), (1, 1), "approval threshold must be more than two thirds"),
+        ((4, 5), (3, 4), "emergency threshold must not be below the approval threshold"),
+    ],
+)
+def test_mainnet_changes_need_a_consensus_quorum(approval, emergency, message):
+    bundle_path = ROOT / "contracts" / "contracts_mainnet.json"
+    contracts = json.loads(bundle_path.read_text())["contracts"]
+    governance = validate_manifests.find_contract(
+        contracts, "governance", bundle_path=bundle_path
+    )
+    for level, ratio in (("approval", approval), ("emergency", emergency)):
+        for part, value in zip(("numerator", "denominator"), ratio, strict=True):
+            governance["constructor_args"][f"{level}_threshold_{part}"] = value
+
+    def validate():
+        validate_manifests.validate_governance_config(
+            label="canonical mainnet", contracts=contracts, bundle_path=bundle_path
+        )
+
+    if message is None:
+        return validate()
+    with pytest.raises(SystemExit, match=message):
+        validate()
+
+
+@pytest.mark.parametrize(
     ("key", "value"), [("activation_delay_epochs", True), ("manual_override_enabled", 1)]
 )
 def test_canonical_validator_policy_checks_the_json_type(tmp_path, monkeypatch, key, value):
