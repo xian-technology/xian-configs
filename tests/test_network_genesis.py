@@ -1,6 +1,7 @@
 import json
 import shutil
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from xian.execution_policy import validate_genesis_execution_policy
@@ -44,6 +45,25 @@ def test_network_genesis_deploys_each_bundle_contract_on_v2(manifest_path):
         if key.endswith(".__xian_ir_v1__")
     }
     assert profiles == dict.fromkeys(names, "xian_vm_v2")
+
+
+@pytest.mark.parametrize("manifest_path", MANIFESTS, ids=lambda path: path.parent.name)
+def test_the_native_token_carries_its_own_logo_and_names_the_current_site(manifest_path):
+    genesis = json.loads(_bundle_genesis_bytes(json.loads(manifest_path.read_text()), ROOT / "contracts"))
+    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    metadata = {key: state[f"currency.metadata:token_{key}"] for key in ("logo_url", "logo_svg", "website")}
+    logo = metadata.pop("logo_svg")
+    assert metadata == {"logo_url": "", "website": "https://xian.technology"}
+
+    # Wallets draw the markup themselves, so it is only shapes: nothing that loads or runs.
+    assert logo.startswith("<svg ") and len(logo.encode()) <= 1024
+    namespace = "{http://www.w3.org/2000/svg}"
+    allowed = {"xmlns", "viewBox", "width", "height", "rx", "fill", "transform", "d"}
+    for element in ElementTree.fromstring(logo).iter():
+        assert element.tag in {f"{namespace}{tag}" for tag in ("svg", "rect", "path")}
+        assert set(element.attrib) <= allowed
+        assert not any("url(" in value for value in element.attrib.values())
+    assert ElementTree.fromstring(logo).get("viewBox") == "0 0 64 64"
 
 
 def _bundle_genesis_bytes(manifest: dict, contracts_dir: Path) -> str:
