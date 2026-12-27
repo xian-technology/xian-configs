@@ -155,10 +155,47 @@ rules reject it. For example, an approval later than `min_lead_blocks` before
 the activation height is refused. Contracts cannot read the schedule; clients
 query `/execution_schedule` and `/protocol_status` on a node.
 
+## Balances of the old network
+
+The old addresses are Ed25519 keys, but the new network accepts only accounts
+with post-quantum keys. Genesis therefore lists these addresses, and each of them
+can register new keys once while `enrollment_open` is true.
+`../scripts/cutover_allocations.py` builds the inputs from a snapshot:
+
+```json
+{
+  "schema": "xian.balance_snapshot.v1",
+  "source": {"chain_id": "...", "height": 1, "block_hash": "..."},
+  "totals": {"XIAN": "12.5", "USDC": "3"},
+  "balances": [{"address": "<64 hex>", "XIAN": "12.5", "USDC": "3"}]
+}
+```
+
+```bash
+uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
+  --snapshot snapshot.json --records records.json --output-dir cutover
+```
+
+- `mainnet_allocations.json` pays the holders out of the share of `dao`, so the
+  supply stays 111,111,111 XIAN. A listed address with less than 10 XIAN gets
+  exactly 10, enough for the upgrade of 8.192 XIAN and a few transactions
+  (`--minimum-xian`). The notes in the file say how many got how much.
+- `mainnet_account_registry.json` has the policy, your key records and the list.
+- `usdc_balances.json` lists the USDC balances. No USDC contract is part of genesis,
+  so nothing pays them yet.
+- `report.json` has the sums and everything that was not carried over: contract
+  names, invalid keys and addresses in uppercase. That XIAN stays with `dao`.
+
+Totals that don't match and addresses that appear twice are refused. The same
+inputs give the same bytes. An address in `--records` gets its balance, but is not listed
+and gets no top-up. Start from the shares without holders (`--base`), because the tool
+refuses its own output as a base. Copy the first two files into this directory,
+run `../scripts/sync-mainnet-allocations.py`, and validate.
+
 ## Validator and account keys
 
 To build a strict genesis from a contract bundle, add a top-level
-`account_registry` object beside `contracts` and `extension`. It has two fields.
+`account_registry` object beside `contracts` and `extension`. It has these fields.
 
 - `policy` is a version 2 policy such as
   `{"version": 2, "transition_chi": 4096}`. Its positive transition cost must
@@ -169,8 +206,12 @@ To build a strict genesis from a contract bundle, add a top-level
 - `records` maps each lowercase 64-hex account handle to the public
   `xian_accounts.hybrid.AccountRecord.to_dict()` object. Use fresh epoch-zero
   records with distinct active and recovery keys. Never include secret keys.
+- `legacy` is optional and names the old Ed25519 addresses that can register keys
+  once. It needs `"enrollment_open": true` in the policy. A vote can close this
+  later, but never open it again.
 
-Include every funded public key, validator account and validator reward key.
+Give a record to every validator account and validator reward key, and to every
+funded public key that is not listed.
 Final mainnet validation also checks that the foundation owner has a registry
 record or deployed contract code, even when its balance is zero. Confirm
 control of each account independently before publishing the digest. A record
@@ -219,6 +260,5 @@ can submit a permit with a nonempty context. Ordinary `approve` and
 cancel a signed permit that is still unredeemed: it stays valid until its
 deadline. To cancel it, consume its nonce with any permit, for example an
 amount of zero, or rotate the account, which invalidates every unredeemed proof.
-Selecting a future strict genesis for imported user balances requires explicit
-custody records for their existing handles. The allocation ledger contains
-no such records.
+In a strict genesis each funded key needs a custody record or an entry in the
+`legacy` list, see [Balances of the old network](#balances-of-the-old-network).

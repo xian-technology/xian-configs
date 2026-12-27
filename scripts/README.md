@@ -16,7 +16,10 @@ Helpers that generate and validate the committed network assets.
 - `sync-mainnet-allocations.py` copies the accepted mainnet allocation source
   from `contracts/mainnet_allocations.json` into the mainnet contract bundle.
   `mainnet_allocations.py` parses that file for both scripts and refuses any
-  entry that would not reach genesis exactly as written.
+  entry that would not reach genesis exactly as written. If
+  `contracts/mainnet_account_registry.json` exists, it goes into the bundle too.
+- `cutover_allocations.py` turns a [balance snapshot](../contracts/README.md#balances-of-the-old-network)
+  of the old network into the allocation, the list of addresses that may upgrade and a report.
 
 ## Notes
 

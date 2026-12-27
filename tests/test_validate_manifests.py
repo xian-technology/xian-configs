@@ -533,6 +533,10 @@ def test_draft_funds_only_deployed_contracts_and_lacks_only_the_strict_policy(tm
         validate_manifests.validate_pinned_genesis(path, manifest)
 
 
+# The Ed25519 key of the invented seed 1.
+_OLD = "4cb5abf6ad79fbf5abbccafcc269d85cd2651ed4b885b5869f241aedf0a5ba29"
+
+
 def _final_genesis(changes):
     state = {
         "_accounts.policy": {"version": 2, "transition_chi": 50},
@@ -876,3 +880,30 @@ def test_rendered_genesis_schedule_must_match_the_manifest(tmp_path, schedule):
     validate_manifests.validate_rendered_execution_schedule(
         path, manifest, {"abci_genesis": {"genesis": rows}}
     )
+
+
+@pytest.mark.parametrize("amount", [None, 8, {"__fixed__": "8.191999999999999999999999999999"}])
+def test_final_mainnet_refuses_a_listed_address_that_cannot_pay_its_upgrade(amount):
+    changes = {
+        "_accounts.policy": {"version": 2, "transition_chi": 4096, "enrollment_open": True},
+        "chi_cost.S:value": 500,
+        "_accounts.legacy:" + _OLD: True,
+    }
+    if amount is not None:
+        changes["currency.balances:" + _OLD] = amount
+    with pytest.raises(SystemExit, match=f"{_OLD} cannot pay its upgrade"):
+        validate_manifests.validate_final_mainnet_genesis(_final_genesis(changes))
+    changes["currency.balances:" + _OLD] = {"__fixed__": "8.192"}
+    validate_manifests.validate_final_mainnet_genesis(_final_genesis(changes))
+
+
+def test_the_bundle_must_carry_the_generated_account_registry(tmp_path, monkeypatch):
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    monkeypatch.setattr(validate_manifests, "REPO_ROOT", tmp_path)
+    registry = {"policy": {"version": 2, "transition_chi": 4096}, "records": {}, "legacy": []}
+    (contracts / "mainnet_account_registry.json").write_text(json.dumps(registry))
+    with pytest.raises(SystemExit, match="mainnet_account_registry.json"):
+        validate_manifests.validate_contract_bundles()
+    path = contracts / "contracts_mainnet.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"account_registry": registry}))
+    validate_manifests.validate_contract_bundles()

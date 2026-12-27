@@ -12,6 +12,8 @@ from mainnet_allocations import allocation_total, load_allocation_balances, read
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOCATIONS_PATH = REPO_ROOT / "contracts" / "mainnet_allocations.json"
+# Written by cutover_allocations.py. Without it the bundle keeps its registry.
+REGISTRY_PATH = REPO_ROOT / "contracts" / "mainnet_account_registry.json"
 BUNDLE_PATH = REPO_ROOT / "contracts" / "contracts_mainnet.json"
 
 
@@ -35,6 +37,8 @@ def expected_bundle_payload(bundle: dict[str, Any], balances: dict[str, str]) ->
     if not isinstance(constructor_args, dict):
         raise ValueError("currency constructor_args must be an object")
     constructor_args["initial_balances"] = balances
+    if REGISTRY_PATH.exists():
+        expected["account_registry"] = read_unique_json(REGISTRY_PATH)
     return expected
 
 

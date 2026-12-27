@@ -81,7 +81,7 @@ GENESIS_ROLES = (
 )
 
 try:
-    from xian.account_registry import RECORD_PREFIX, validate_account_genesis
+    from xian.account_registry import LEGACY_PREFIX, RECORD_PREFIX, validate_account_genesis
     from xian.genesis_builder import build_bundle_network_genesis
     from xian.node_setup import genesis_sha256
     from xian_cli.models import read_network_manifest
@@ -390,6 +390,9 @@ def validate_contract_bundles() -> None:
             bundle_path=bundle_path,
         )
         validate_currency_allocations(contracts, bundle_name=bundle_name, bundle_path=bundle_path)
+        registry = contracts_dir / f"{bundle_name}_account_registry.json"
+        if registry.exists() and json.loads(registry.read_text()) != payload.get("account_registry"):
+            raise SystemExit(f"account_registry in {bundle_path} must match {registry.name}")
 
         validators_contract = next(
             (
@@ -553,6 +556,17 @@ def _validate_genesis_stake(state: dict, members: list[str]) -> None:
         raise SystemExit("final mainnet validator escrow must equal the sum of self bonds")
 
 
+def _validate_listed_accounts(state: dict, transition_chi: int) -> None:
+    """A listed address only gets keys by paying for them itself."""
+    for key in state:
+        if not key.startswith(LEGACY_PREFIX):
+            continue
+        address = key.removeprefix(LEGACY_PREFIX)
+        balance = genesis_amount(state.get(f"currency.balances:{address}", 0), address)
+        if balance * state["chi_cost.S:value"] < transition_chi:
+            raise SystemExit(f"final mainnet lists {address}, but {address} cannot pay its upgrade")
+
+
 def _validate_genesis_roster(state: dict) -> None:
     # The genesis builder already reconciles consensus keys and powers against
     # the application roster. Check that the rendered roster honors launch policy.
@@ -578,6 +592,7 @@ def validate_final_mainnet_genesis(genesis: dict) -> None:
         raise SystemExit("final mainnet requires strict account policy v2 at genesis")
     state = _genesis_state(genesis)
     _validate_genesis_roster(state)
+    _validate_listed_accounts(state, policy.transition_chi)
     for role in GENESIS_ROLES:
         holder = state.get(role)
         if holder is not None and not (

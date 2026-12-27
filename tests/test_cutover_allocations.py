@@ -1,0 +1,323 @@
+"""Balances of the old network become the allocation and the upgrade list of the new one.
+
+All addresses and amounts here are invented.
+"""
+
+import json
+import os
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+from nacl.signing import SigningKey
+
+ROOT = Path(
+    os.environ.get("XIAN_CONFIGS_SOURCE_ROOT", Path(__file__).absolute().parents[1])
+)
+sys.path.insert(0, str(ROOT / "scripts"))
+import cutover_allocations as cutover  # noqa: E402
+from mainnet_allocations import load_allocation_balances  # noqa: E402
+
+FOUNDATION = "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e"
+# The identity point: hex like a key, but nobody can sign for it.
+NO_KEY = "01" + "00" * 31
+
+
+def address(seed):
+    return bytes(SigningKey(seed.to_bytes(32, "big")).verify_key).hex()
+
+
+A, B, C, D = (address(seed) for seed in range(1, 5))
+
+
+def total(texts):
+    value = sum(Fraction(text) for text in texts)
+    return cutover.text(int(value * cutover.UNIT))
+
+
+def snapshot(rows, **changes):
+    balances = [{"address": a, "XIAN": xian, "USDC": usdc} for a, xian, usdc in rows]
+    totals = {
+        asset: total(row[asset] for row in balances if isinstance(row[asset], str))
+        for asset in ("XIAN", "USDC")
+    }
+    return {
+        "schema": "xian.balance_snapshot.v1",
+        "source": {"chain_id": "xian-old-1", "height": 7, "block_hash": "ab" * 32},
+        "totals": totals,
+        "balances": balances,
+    } | changes
+
+
+@pytest.fixture
+def run(tmp_path):
+    base = tmp_path / "base.json"
+    base.write_text((ROOT / "contracts" / "mainnet_allocations.json").read_text())
+
+    def build(rows, *, records=None, name="out", raw=None, base_path=base, **options):
+        source = tmp_path / "snapshot.json"
+        source.write_text(raw or json.dumps(snapshot(rows)))
+        arguments = ["--snapshot", source, "--base", base_path, "--output-dir", tmp_path / name]
+        if records is not None:
+            (tmp_path / "records.json").write_text(json.dumps(records))
+            arguments += ["--records", tmp_path / "records.json"]
+        for option, value in options.items():
+            arguments += ["--" + option.replace("_", "-"), value]
+        cutover.main([str(argument) for argument in arguments])
+        return {path.stem: path for path in (tmp_path / name).iterdir()}
+
+    return build
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def test_holders_are_paid_out_of_the_share_of_the_dao(run):
+    files = run([(A, "1000.5", "0"), (B, "9.999", "3"), (C, "0", "12.25"), (D, "10", "0")])
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert balances == {
+        FOUNDATION: "11111111.1",
+        "dao": "99998969.4",
+        A: "1000.5",
+        B: "10",
+        C: "10",
+        D: "10",
+    }
+    assert sum(map(Fraction, balances.values())) == 111_111_111
+    registry = read(files["mainnet_account_registry"])
+    assert registry == {
+        "policy": {"version": 2, "transition_chi": 4096, "enrollment_open": True},
+        "records": {},
+        "legacy": sorted([A, B, C, D]),
+    }
+    usdc = read(files["usdc_balances"])
+    assert usdc["balances"] == {B: "3", C: "12.25"}
+    assert usdc["total"] == "15.25"
+    report = read(files["report"])
+    assert report["top_up"] == {"minimum_xian": "10", "addresses": 2, "xian": "10.001"}
+    assert report["listed"] == {
+        "addresses": 4,
+        "xian": "1020.499",
+        "usdc": "15.25",
+        "usdc_only": 1,
+    }
+    assert report["supply"] == {
+        "holders": "1030.5",
+        "dao_before": "99999999.9",
+        "dao_after": "99998969.4",
+        "other_shares": {FOUNDATION: "11111111.1"},
+        "total": "111111111",
+    }
+    assert report["upgrade"] == {"transition_chi": 4096, "chi_per_xian": 500, "xian": "8.192"}
+    # The genesis input itself says what was added, for how many and how much.
+    notes = " ".join(read(files["mainnet_allocations"])["notes"])
+    assert "10 XIAN" in notes and "2 addresses" in notes and "10.001 XIAN" in notes
+
+
+def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
+    rows = [
+        (A, "50", "1"),
+        (B.upper(), "5", "2"),
+        (A.upper(), "1", "0"),
+        (NO_KEY, "7", "0"),
+        (C[:-1], "3", "0"),
+        (" " + C, "2", "0"),
+        ("con_pairs", "400", "900"),
+        ("masternodes", "100", "0"),
+        ("cafe", "0", "0.5"),
+        (D, "0", "0"),
+    ]
+    files = run(rows)
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert balances == {FOUNDATION: "11111111.1", "dao": "99999949.9", A: "50"}
+    assert read(files["mainnet_account_registry"])["legacy"] == [A]
+    assert read(files["usdc_balances"])["balances"] == {A: "1"}
+    left = read(files["report"])["not_carried"]
+    assert left["xian"] == "518" and left["usdc"] == "902.5"
+    assert {kind: [e["address"] for e in left[kind]] for kind in cutover.LEFT} == {
+        "uppercase": sorted([B.upper(), A.upper()]),
+        "invalid_key": sorted([NO_KEY, C[:-1], " " + C]),
+        "contract_name": ["cafe", "con_pairs", "masternodes"],
+    }
+    assert left["empty"] == 1
+    same = {e["address"]: e["lowercase_also_present"] for e in left["uppercase"]}
+    assert same == {A.upper(): True, B.upper(): False}
+
+
+def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(run):
+    record = {"version": 1}
+    files = run(
+        [(FOUNDATION, "4", "0"), (A, "1", "2")],
+        records={FOUNDATION: record, A: record, D: record},
+    )
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert balances == {FOUNDATION: "11111115.1", "dao": "99999994.9", A: "1"}
+    registry = read(files["mainnet_account_registry"])
+    assert registry["legacy"] == [] and set(registry["records"]) == {FOUNDATION, A, D}
+    assert "enrollment_open" not in registry["policy"]
+    assert read(files["report"])["with_record"] == {"addresses": 2, "xian": "5", "usdc": "2"}
+
+
+def test_a_share_of_a_holder_needs_a_record(run):
+    with pytest.raises(SystemExit, match=f"{FOUNDATION} has a share and no key record"):
+        run([(FOUNDATION, "4", "0")])
+
+
+def test_two_runs_and_another_order_give_the_same_bytes(run):
+    rows = [(address(seed), f"{seed % 40}.{seed:03d}", str(seed % 3)) for seed in range(1, 300)]
+    first = {name: path.read_bytes() for name, path in run(rows).items()}
+    again = {name: path.read_bytes() for name, path in run(rows, name="again").items()}
+    assert first == again
+    turned = run(list(reversed(rows)), name="turned")
+    for name in ("mainnet_allocations", "mainnet_account_registry", "usdc_balances"):
+        old, new = json.loads(first[name]), read(turned[name])
+        for document in (old, new):
+            document.pop("source", None), document.pop("notes", None)
+        assert old == new
+
+
+def test_thirty_digits_survive(run):
+    dust = "0.000000000000000000000000000001"
+    files = run([(A, "20" + dust[1:], dust), (B, dust, "0")])
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert balances[A] == "20" + dust[1:] and balances[B] == "10"
+    assert balances["dao"] == "99999969." + "8" + "9" * 29
+    assert sum(map(Fraction, balances.values())) == 111_111_111
+
+
+@pytest.mark.parametrize(
+    ("minimum", "message"),
+    [("8.191", "does not cover"), ("0", "does not cover"), ("1e1", "plain decimal"), ("-10", "plain decimal")],
+)
+def test_the_top_up_covers_one_upgrade(run, minimum, message):
+    with pytest.raises(SystemExit, match=message):
+        run([(A, "1", "0")], minimum_xian=minimum)
+
+
+def test_the_top_up_may_be_exactly_one_upgrade(run):
+    files = run([(A, "1", "0"), (B, "8.192", "0")], minimum_xian="8.192")
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert balances[A] == balances[B] == "8.192"
+    assert read(files["report"])["top_up"]["addresses"] == 1
+
+
+def test_a_higher_price_needs_a_higher_minimum(run):
+    for price in ("5001", "0"):
+        with pytest.raises(SystemExit, match="does not cover"):
+            run([(A, "1", "0")], transition_chi=price)
+
+
+def test_the_price_of_an_upgrade_is_rounded_up():
+    price = Fraction(4096, 600)
+    cost = cutover._upgrade_cost(4096, 600, 10 * cutover.UNIT)
+    assert Fraction(cost - 1, cutover.UNIT) < price <= Fraction(cost, cutover.UNIT)
+
+
+def test_the_holders_cannot_take_more_than_the_dao_has(run):
+    files = run([(A, "99999999.90", "0")])
+    assert "dao" not in load_allocation_balances(files["mainnet_allocations"])
+    with pytest.raises(SystemExit, match="share of the DAO"):
+        run([(A, "99999999.91", "0")])
+    # The top-up counts too.
+    with pytest.raises(SystemExit, match="share of the DAO"):
+        run([(A, "99999999.90", "0"), (B, "0", "1")])
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"schema": "other"}, "schema"),
+        ({"extra": 1}, "fields"),
+        ({"source": {"chain_id": "x"}}, "source"),
+        ({"totals": {"XIAN": "6", "USDC": "0"}}, "XIAN balances add up to 5, not 6"),
+        ({"totals": {"XIAN": "5", "USDC": "1"}}, "USDC balances add up to 0, not 1"),
+        ({"totals": {"XIAN": "5"}}, "totals"),
+        ({"balances": []}, "balances"),
+        ({"balances": [{"address": A, "XIAN": "5"}]}, "entry"),
+        ({"balances": [{"address": A, "XIAN": 5, "USDC": "0"}]}, "plain decimal"),
+        ({"balances": [{"address": A, "XIAN": "5e0", "USDC": "0"}]}, "plain decimal"),
+        ({"balances": [{"address": A, "XIAN": "5." + "0" * 30 + "1", "USDC": "0"}]}, "plain decimal"),
+        ({"balances": [{"address": None, "XIAN": "5", "USDC": "0"}]}, "entry"),
+    ],
+)
+def test_a_snapshot_that_does_not_reconcile_is_refused(run, change, message):
+    with pytest.raises(SystemExit, match=message):
+        run([], raw=json.dumps(snapshot([(A, "5", "0")]) | change))
+
+
+def test_a_duplicate_address_is_refused_by_name(run):
+    with pytest.raises(SystemExit, match=f"twice in the snapshot: {A}"):
+        run([(A, "5", "0"), (B, "1", "0"), (A, "6", "0")])
+
+
+def test_the_result_cannot_be_the_base_of_another_run(run):
+    first = run([(A, "50", "0")])["mainnet_allocations"]
+    with pytest.raises(SystemExit, match="already contains"):
+        run([(B, "50", "0")], base_path=first, name="second")
+
+
+def test_a_base_with_another_supply_is_refused(run, tmp_path):
+    other = tmp_path / "other.json"
+    base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())
+    base["currency"]["balances"]["dao"] = "99999999.91"
+    other.write_text(json.dumps(base))
+    with pytest.raises(SystemExit, match="111111111"):
+        run([(A, "50", "0")], base_path=other)
+
+
+def test_the_output_builds_a_genesis_in_which_the_holders_can_upgrade(run, tmp_path, monkeypatch):
+    """From the snapshot through the sync script to the state of block zero."""
+    import importlib.util
+    import shutil
+
+    from xian.genesis_builder import build_bundle_network_genesis
+    from xian_accounts import hybrid
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    record = MasterAccountTransitionDraft("xian-mainnet-1", FOUNDATION, 0).active["record"]
+    rows = [(A, "50", "1"), (B, "0", "3"), ("con_pairs", "5", "0")]
+    files = run(rows, records={FOUNDATION: record})
+
+    contracts = shutil.copytree(ROOT / "contracts", tmp_path / "contracts")
+    for name in ("mainnet_allocations", "mainnet_account_registry"):
+        shutil.copy(files[name], contracts)
+    spec = importlib.util.spec_from_file_location(
+        "sync_allocations", ROOT / "scripts" / "sync-mainnet-allocations.py"
+    )
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(sync, "ALLOCATIONS_PATH", contracts / "mainnet_allocations.json")
+    monkeypatch.setattr(sync, "REGISTRY_PATH", contracts / "mainnet_account_registry.json")
+    monkeypatch.setattr(sync, "BUNDLE_PATH", contracts / "contracts_mainnet.json")
+    monkeypatch.setattr(sys, "argv", ["sync"])
+    sync.main()
+    monkeypatch.setattr(sys, "argv", ["sync", "--check"])
+    sync.main()
+
+    bundle_path = contracts / "contracts_mainnet.json"
+    bundle = read(bundle_path)
+    [roster] = [c["constructor_args"] for c in bundle["contracts"] if c["name"] == "validators"]
+    [operator] = roster["genesis_nodes"]
+    roster["genesis_consensus_keys"] = {operator: hybrid.backend().generate_keypair()[0].hex()}
+    bundle_path.write_text(json.dumps(bundle))
+    manifest = read(ROOT / "networks" / "mainnet" / "manifest.json")
+    genesis = build_bundle_network_genesis(
+        chain_id=manifest["chain_id"],
+        network="mainnet",
+        genesis_time=manifest["genesis"]["genesis_time"],
+        runtime_features=manifest.get("runtime_features"),
+        fee_policy=manifest["fee_policy"],
+        contracts_dir=contracts,
+    )
+    state = {entry["key"]: entry["value"] for entry in genesis["abci_genesis"]["genesis"]}
+    assert state["_accounts.policy"]["enrollment_open"] is True
+    for holder, amount in ((A, "50"), (B, "10")):
+        assert state[f"_accounts.legacy:{holder}"] is True
+        balance = state[f"currency.balances:{holder}"]
+        text = balance["__fixed__"] if isinstance(balance, dict) else str(balance)
+        assert Fraction(text) == int(amount)
+    assert f"_accounts.legacy:{FOUNDATION}" not in state
+    assert "currency.balances:con_pairs" not in state
