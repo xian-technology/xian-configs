@@ -52,13 +52,16 @@ def _deploy(client, escrow=0, **policy):
     return currency, validators
 
 
-def _register(client, currency, validators, account, bond=FEE, delegated=0):
-    """Register with `bond` as the whole own stake, and one spare token."""
+def _register(client, currency, validators, account, bond=0, delegated=0):
+    """Register with `bond` as the whole own stake, or the fee if that is more.
+    One token is left over."""
+    fee = validators.registration_fee.get()
+    bond = max(bond, fee)
     currency.transfer(amount=bond + 1, to=account, signer="founder")
     currency.approve(amount=bond, to="validators", signer=account)
     validators.register(signer=account)
-    if bond > FEE:
-        validators.bond_self(amount=bond - FEE, signer=account)
+    if bond > fee:
+        validators.bond_self(amount=bond - fee, signer=account)
     if delegated:
         currency.transfer(amount=delegated, to="delegator", signer="founder")
         currency.approve(amount=delegated, to="validators", signer="delegator")
