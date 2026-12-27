@@ -191,7 +191,7 @@ Two members can replace the third with two calls of
 proposals that were open before, so settle those first.
 
 The draft names people who don't exist: one validator and three members whose
-keys everybody can make. Final validation refuses all four, and requires a public
+keys everybody can make. `../scripts/launch_people.py` puts the real ones in. Final validation refuses all four, and requires a public
 key record for every operator and member.
 
 ## Balances of the old network
@@ -199,7 +199,8 @@ key record for every operator and member.
 The old addresses are Ed25519 keys, but the new network accepts only accounts
 with post-quantum keys. Genesis therefore lists these addresses, and each of them
 can register new keys once while `enrollment_open` is true.
-`../scripts/cutover_allocations.py` builds the inputs from a snapshot:
+`../scripts/cutover_allocations.py` builds the inputs from a snapshot, and
+`../scripts/old_chain_snapshot.py` makes the snapshot from an export of the old node:
 
 ```json
 {
@@ -211,9 +212,31 @@ can register new keys once while `enrollment_open` is true.
 ```
 
 ```bash
+uv run --project ../../xian-cli python ../scripts/old_chain_snapshot.py \
+  --export exported_state.json --next-block next-block.json \
+  --usdc-contract <name on the old network> --output-dir .
 uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
   --snapshot snapshot.json --records records.json --output-dir cutover
 ```
+
+`next-block.json` is the reply of an old node to `/block?height=` one after the export.
+Its header has the same application hash as the export, so it proves the height.
+The first tool also writes `snapshot_report.json`:
+
+- `export`: SHA-256 of the file, and `state_sha256`, which is the same on every node
+- `supply`: sum of the old balances, the supply that the old contract states, and the
+  difference to 111,111,111
+- `contracts`: every contract that holds XIAN or USDC, with its owner and amounts. The
+  XIAN stays with `dao`, and the list lets the validators pay latecomers with a vote
+- `masternode_deposits`: deposits of the old validators, already back in their balances
+- `active_streams`, `negative_balances` and the number of approvals, which are not
+  carried over
+
+An export doesn't show open bridge transfers. Finish them before the last height. How to
+export is in the
+[launch plan](https://github.com/xian-technology/xian-meta/blob/main/docs/MAINNET_LAUNCH_PLAN.md#export-the-old-state).
+
+The second tool writes four files:
 
 - `mainnet_allocations.json` pays the holders out of the share of `dao`, so the
   supply stays 111,111,111 XIAN. The notes in the file state the rule below with

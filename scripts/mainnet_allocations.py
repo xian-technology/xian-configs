@@ -37,7 +37,7 @@ BONUS = 500_000
 MAX_BONUSES = 5
 
 
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     for key, value in pairs:
         if key in payload:
@@ -49,7 +49,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def read_unique_json(path: Path) -> dict[str, Any]:
     return json.loads(
         path.read_text(encoding="utf-8"),
-        object_pairs_hook=_unique_object,
+        object_pairs_hook=unique_object,
     )
 
 

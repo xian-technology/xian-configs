@@ -29,7 +29,10 @@ def people():
 
     return {
         "operators": [
-            {"account": name, "consensus_key": hybrid.backend().generate_keypair()[0].hex()}
+            {
+                "account": name,
+                "consensus_key": hybrid.backend().generate_keypair()[0].hex(),
+            }
             for name in OPERATORS
         ],
         "foundation_members": MEMBERS,
@@ -106,10 +109,22 @@ def test_votes_of_governance_need_four_of_five(contracts, people, records):
     ("change", "message"),
     [
         (lambda p: p.update(operators=[]), "1 to 5 operators"),
-        (lambda p: p.update(operators=[*p["operators"], p["operators"][0]]), "1 to 5 operators"),
-        (lambda p: p.update(operators=p["operators"][:2] + p["operators"][:1]), "twice"),
-        (lambda p: p.update(foundation_members=MEMBERS[:2]), "three foundation members"),
-        (lambda p: p.update(foundation_members=[*MEMBERS[:2], MEMBERS[0]]), "three foundation members"),
+        (
+            lambda p: p.update(operators=[*p["operators"], p["operators"][0]]),
+            "1 to 5 operators",
+        ),
+        (
+            lambda p: p.update(operators=p["operators"][:2] + p["operators"][:1]),
+            "twice",
+        ),
+        (
+            lambda p: p.update(foundation_members=MEMBERS[:2]),
+            "three foundation members",
+        ),
+        (
+            lambda p: p.update(foundation_members=[*MEMBERS[:2], MEMBERS[0]]),
+            "three foundation members",
+        ),
         (lambda p: p["foundation_members"].__setitem__(2, "ee" * 32), "no key record"),
         (lambda p: p["operators"][4].update(account="ee" * 32), "no key record"),
         (lambda p: p["operators"][4].update(reward_account="ee" * 32), "no key record"),

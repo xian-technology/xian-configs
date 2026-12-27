@@ -64,7 +64,9 @@ def _constructor_changes(people: dict[str, Any], balances: dict[str, str]) -> di
             "genesis_bonuses": dict.fromkeys(names, BONUS),
             "genesis_powers": dict.fromkeys(names, POWER),
             "genesis_reward_keys": {each["account"]: _reward_account(each) for each in operators},
-            "genesis_consensus_keys": {each["account"]: each["consensus_key"] for each in operators},
+            "genesis_consensus_keys": {
+                each["account"]: each["consensus_key"] for each in operators
+            },
         },
         "governance": {
             f"{level}_threshold_{part}": value
@@ -95,7 +97,10 @@ def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -
     for contract in bundle["contracts"]:
         if contract["name"] in changes:
             contract["constructor_args"] |= changes[contract["name"]]
-    bundle["account_registry"] = {"policy": POLICY, "records": dict(sorted(records.items()))}
+    bundle["account_registry"] = {
+        "policy": POLICY,
+        "records": dict(sorted(records.items())),
+    }
     for path, document in ((allocation_path, allocation), (bundle_path, bundle)):
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return balances
