@@ -177,18 +177,27 @@ uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
 ```
 
 - `mainnet_allocations.json` pays the holders out of the share of `dao`, so the
-  supply stays 111,111,111 XIAN. A listed address with less than 10 XIAN gets
-  exactly 10, enough for the upgrade of 8.192 XIAN and a few transactions
-  (`--minimum-xian`). The notes in the file say how many got how much.
+  supply stays 111,111,111 XIAN. The notes in the file state the rule below with
+  its numbers.
 - `mainnet_account_registry.json` has the policy, your key records and the list.
 - `usdc_balances.json` lists the USDC balances. No USDC contract is part of genesis,
   so nothing pays them yet.
 - `report.json` has the sums and everything that was not carried over: contract
   names, invalid keys and addresses in uppercase. That XIAN stays with `dao`.
 
+| Old balance | On the new network |
+|---|---|
+| 10 XIAN or more | the same balance |
+| less than 10 XIAN, at least 1 USDC | exactly 10 XIAN: the upgrade costs 8.192, the rest pays a few transactions |
+| less than 10 XIAN and less than 1 USDC | nothing; the XIAN stays with `dao` |
+
+`--minimum-xian` and `--minimum-usdc` set the two numbers. An XIAN minimum below the
+price of an upgrade is refused. With `--bridge-address` and `--wrapped-supply` the
+tool also checks that the old bridge holds as much XIAN as is wrapped on Solana.
+
 Totals that don't match and addresses that appear twice are refused. The same
-inputs give the same bytes. An address in `--records` gets its balance, but is not listed
-and gets no top-up. Start from the shares without holders (`--base`), because the tool
+inputs give the same bytes. An address in `--records` follows the same rule, but is
+not listed and gets no top-up, because it already has new keys. Start from the shares without holders (`--base`), because the tool
 refuses its own output as a base. Copy the first two files into this directory,
 run `../scripts/sync-mainnet-allocations.py`, and validate.
 

@@ -96,7 +96,9 @@ def test_holders_are_paid_out_of_the_share_of_the_dao(run):
     assert usdc["balances"] == {B: "3", C: "12.25"}
     assert usdc["total"] == "15.25"
     report = read(files["report"])
-    assert report["top_up"] == {"minimum_xian": "10", "addresses": 2, "xian": "10.001"}
+    assert report["rule"] == {"minimum_xian": "10", "minimum_usdc": "1"}
+    assert report["top_up"] == {"addresses": 2, "xian": "10.001"}
+    assert report["ignored"] == {"addresses": 0, "xian": "0", "usdc": "0"}
     assert report["listed"] == {
         "addresses": 4,
         "xian": "1020.499",
@@ -114,6 +116,67 @@ def test_holders_are_paid_out_of_the_share_of_the_dao(run):
     # The genesis input itself says what was added, for how many and how much.
     notes = " ".join(read(files["mainnet_allocations"])["notes"])
     assert "10 XIAN" in notes and "2 addresses" in notes and "10.001 XIAN" in notes
+
+
+def test_small_balances_stay_out_unless_the_address_holds_usdc(run):
+    rows = [
+        (A, "9.999999999999999999999999999999", "0.999999"),  # just below both
+        (B, "10", "0"),
+        (C, "0.5", "1"),
+        (D, "0", "0.25"),
+        (address(5), "10", "0.75"),
+        (address(6), "3", "0"),
+    ]
+    files = run(rows)
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    kept = {B: "10", C: "10", address(5): "10"}
+    assert balances == {FOUNDATION: "11111111.1", "dao": "99999969.9"} | kept
+    assert read(files["mainnet_account_registry"])["legacy"] == sorted(kept)
+    assert read(files["usdc_balances"])["balances"] == {C: "1", address(5): "0.75"}
+    report = read(files["report"])
+    assert report["ignored"] == {
+        "addresses": 3,
+        "xian": "12.999999999999999999999999999999",
+        "usdc": "1.249999",
+    }
+    assert report["top_up"] == {"addresses": 1, "xian": "9.5"}
+    for asset in ("xian", "usdc"):
+        parts = ("listed", "with_record", "ignored", "not_carried")
+        assert sum(Fraction(report[part][asset]) for part in parts) == Fraction(
+            report["snapshot"][asset]
+        )
+    # The genesis input itself names both numbers and what stayed out.
+    notes = " ".join(read(files["mainnet_allocations"])["notes"])
+    for said in ("less than 10 XIAN and less than 1 USDC", "3 addresses", "1.249999 USDC"):
+        assert said in notes
+
+
+def test_both_minimums_are_inputs(run):
+    rows = [(A, "11", "4"), (B, "11", "5"), (C, "12", "0")]
+    files = run(rows, minimum_xian="12", minimum_usdc="5")
+    balances = load_allocation_balances(files["mainnet_allocations"])
+    assert A not in balances and balances[B] == balances[C] == "12"
+    assert read(files["report"])["rule"] == {"minimum_xian": "12", "minimum_usdc": "5"}
+    with pytest.raises(SystemExit, match="plain decimal"):
+        run(rows, minimum_usdc="-1")
+
+
+def test_the_bridge_must_cover_the_wrapped_supply(run):
+    rows = [(A, "500", "0"), (B, "3", "0"), ("con_bridge", "900", "0")]
+    files = run(rows, bridge_address=A, wrapped_supply="500")
+    assert read(files["report"])["bridge"] == {"address": A, "xian": "500", "wrapped": "500"}
+    assert read(run(rows)["report"])["bridge"] is None
+    for bridge, wrapped, message in (
+        (A, "500.000001", "holds 500 XIAN, less than the 500.000001 wrapped"),
+        (C, "1", "not in the snapshot"),
+        (B, "1", "gets no balance"),
+        ("con_bridge", "1", "gets no balance"),
+    ):
+        with pytest.raises(SystemExit, match=message):
+            run(rows, bridge_address=bridge, wrapped_supply=wrapped)
+    for lone in ({"bridge_address": A}, {"wrapped_supply": "1"}):
+        with pytest.raises(SystemExit, match="together"):
+            run(rows, **lone)
 
 
 def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
@@ -149,15 +212,17 @@ def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
 def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(run):
     record = {"version": 1}
     files = run(
-        [(FOUNDATION, "4", "0"), (A, "1", "2")],
-        records={FOUNDATION: record, A: record, D: record},
+        [(FOUNDATION, "14", "0"), (A, "1", "2"), (B, "9", "0")],
+        records={FOUNDATION: record, A: record, B: record, D: record},
     )
     balances = load_allocation_balances(files["mainnet_allocations"])
-    assert balances == {FOUNDATION: "11111115.1", "dao": "99999994.9", A: "1"}
+    assert balances == {FOUNDATION: "11111125.1", "dao": "99999984.9", A: "1"}
     registry = read(files["mainnet_account_registry"])
-    assert registry["legacy"] == [] and set(registry["records"]) == {FOUNDATION, A, D}
+    assert registry["legacy"] == [] and set(registry["records"]) == {FOUNDATION, A, B, D}
     assert "enrollment_open" not in registry["policy"]
-    assert read(files["report"])["with_record"] == {"addresses": 2, "xian": "5", "usdc": "2"}
+    report = read(files["report"])
+    assert report["with_record"] == {"addresses": 2, "xian": "15", "usdc": "2"}
+    assert report["ignored"] == {"addresses": 1, "xian": "9", "usdc": "0"}
 
 
 def test_a_share_of_a_holder_needs_a_record(run):
@@ -180,7 +245,7 @@ def test_two_runs_and_another_order_give_the_same_bytes(run):
 
 def test_thirty_digits_survive(run):
     dust = "0.000000000000000000000000000001"
-    files = run([(A, "20" + dust[1:], dust), (B, dust, "0")])
+    files = run([(A, "20" + dust[1:], dust), (B, dust, "1")])
     balances = load_allocation_balances(files["mainnet_allocations"])
     assert balances[A] == "20" + dust[1:] and balances[B] == "10"
     assert balances["dao"] == "99999969." + "8" + "9" * 29
@@ -197,7 +262,7 @@ def test_the_top_up_covers_one_upgrade(run, minimum, message):
 
 
 def test_the_top_up_may_be_exactly_one_upgrade(run):
-    files = run([(A, "1", "0"), (B, "8.192", "0")], minimum_xian="8.192")
+    files = run([(A, "1", "1"), (B, "8.192", "0")], minimum_xian="8.192")
     balances = load_allocation_balances(files["mainnet_allocations"])
     assert balances[A] == balances[B] == "8.192"
     assert read(files["report"])["top_up"]["addresses"] == 1

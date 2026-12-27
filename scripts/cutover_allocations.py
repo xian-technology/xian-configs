@@ -2,8 +2,10 @@
 """Turn a balance snapshot of the old network into inputs of the mainnet genesis.
 
 Each old Ed25519 address keeps its balance and may register its first keys once.
-Addresses with less than one upgrade costs are topped up. All of it comes out of the
-DAO's share, so the supply stays the same. The output depends only on the inputs.
+An address below both minimums, for XIAN and for USDC, stays out. One that stays in
+for its USDC is topped up to the XIAN minimum, so it can pay its upgrade. All of it
+comes out of the DAO's share, so the supply stays the same. The output depends only
+on the inputs.
 
 What the tool can't decide is only listed in the report: balances of contracts and
 of addresses nobody can sign for, and the USDC balances.
@@ -144,6 +146,23 @@ def _pay(shares: dict[str, int], paid: dict[str, int]) -> dict[str, int]:
     return balances
 
 
+def _check_bridge(bridge: dict | None, holders: dict, carried: dict) -> dict | None:
+    """The wrapped XIAN on the other chain must be covered by the bridge's balance."""
+    if bridge is None:
+        return None
+    address, wrapped = bridge["address"], bridge["wrapped"]
+    if address not in holders:
+        raise ValueError(f"the bridge {address} is not in the snapshot")
+    if address not in carried:
+        raise ValueError(f"the bridge {address} gets no balance on the new network")
+    held = holders[address]["XIAN"]
+    if held < wrapped:
+        raise ValueError(
+            f"the bridge {address} holds {text(held)} XIAN, less than the {text(wrapped)} wrapped"
+        )
+    return {"address": address, "xian": text(held), "wrapped": text(wrapped)}
+
+
 def _left_report(holders: dict, left: dict[str, str], empty: int) -> dict[str, Any]:
     entries: dict[str, list] = {kind: [] for kind in LEFT}
     for address, kind in sorted(left.items()):
@@ -158,20 +177,26 @@ def _left_report(holders: dict, left: dict[str, str], empty: int) -> dict[str, A
 def convert(source: dict, holders: dict, shares: dict, records: dict, options: dict) -> dict:
     """The four output documents by file name."""
     minimum, transition_chi = options["minimum"], options["transition_chi"]
+    minimum_usdc = options["minimum_usdc"]
     cost = _upgrade_cost(transition_chi, options["chi_per_xian"], minimum)
     funded = {address: held for address, held in holders.items() if any(held.values())}
     left = {a: kind for a in funded if (kind := reason_to_leave(a))}
-    carried = {address: funded[address] for address in sorted(funded.keys() - left.keys())}
+    usable = {address: funded[address] for address in sorted(funded.keys() - left.keys())}
+    ignored = {
+        address: held
+        for address, held in usable.items()
+        if held["XIAN"] < minimum and held["USDC"] < minimum_usdc
+    }
+    carried = {address: held for address, held in usable.items() if address not in ignored}
+    bridge = _check_bridge(options["bridge"], holders, carried)
     registered = {address: carried[address] for address in carried if address in records}
     listed = {address: carried[address] for address in carried if address not in records}
     missing = {a: minimum - held["XIAN"] for a, held in listed.items() if held["XIAN"] < minimum}
     paid = {a: held["XIAN"] + missing.get(a, 0) for a, held in carried.items()}
     balances = _pay(shares, {address: amount for address, amount in paid.items() if amount})
-    top_up = {
-        "minimum_xian": text(minimum),
-        "addresses": len(missing),
-        "xian": text(sum(missing.values())),
-    }
+    top_up = {"addresses": len(missing), "xian": text(sum(missing.values()))}
+    small = {"addresses": len(ignored)} | {a.lower(): text(_total(ignored, a)) for a in ASSETS}
+    rule = {"minimum_xian": text(minimum), "minimum_usdc": text(minimum_usdc)}
     policy = {"version": 2, "transition_chi": transition_chi}
     if listed:
         policy["enrollment_open"] = True
@@ -186,9 +211,12 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
             "notes": [
                 f"Balances of {source['chain_id']} at height {source['height']}, "
                 "built by scripts/cutover_allocations.py. They come out of the share of the DAO.",
-                f"Listed addresses below {top_up['minimum_xian']} XIAN start with "
-                f"{top_up['minimum_xian']} XIAN so they can pay the upgrade: "
-                f"{top_up['addresses']} addresses, {top_up['xian']} XIAN added.",
+                f"Addresses with less than {rule['minimum_xian']} XIAN and less than "
+                f"{rule['minimum_usdc']} USDC are not included: {small['addresses']} addresses "
+                f"with {small['xian']} XIAN, which stay with the DAO, and {small['usdc']} USDC.",
+                f"Listed addresses with less than {rule['minimum_xian']} XIAN and at least "
+                f"{rule['minimum_usdc']} USDC start with {rule['minimum_xian']} XIAN so they can "
+                f"pay the upgrade: {top_up['addresses']} addresses, {top_up['xian']} XIAN added.",
             ],
         },
         "mainnet_account_registry": {
@@ -208,17 +236,20 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
                 "addresses": len(holders),
                 **{asset.lower(): text(_total(holders, asset)) for asset in ASSETS},
             },
+            "rule": rule,
             "listed": {
                 "addresses": len(listed),
                 **{asset.lower(): text(_total(listed, asset)) for asset in ASSETS},
                 "usdc_only": sum(not held["XIAN"] for held in listed.values()),
             },
             "top_up": top_up,
+            "ignored": small,
             "with_record": {
                 "addresses": len(registered),
                 **{asset.lower(): text(_total(registered, asset)) for asset in ASSETS},
             },
             "not_carried": _left_report(holders, left, len(holders) - len(funded)),
+            "bridge": bridge,
             "upgrade": {
                 "transition_chi": transition_chi,
                 "chi_per_xian": options["chi_per_xian"],
@@ -238,6 +269,12 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
     }
 
 
+def _bridge(address: str | None, wrapped: str | None) -> dict | None:
+    if (address is None) != (wrapped is None):
+        raise ValueError("give the bridge address and the wrapped supply together")
+    return address and {"address": address, "wrapped": units(wrapped, "the wrapped supply")}
+
+
 def _run(args: argparse.Namespace) -> dict:
     source, holders = load_snapshot(args.snapshot)
     records = read_unique_json(args.records) if args.records else {}
@@ -246,7 +283,9 @@ def _run(args: argparse.Namespace) -> dict:
         for contract in read_unique_json(args.bundle)["contracts"]
     }
     options = {
-        "minimum": units(args.minimum_xian, "the minimum"),
+        "minimum": units(args.minimum_xian, "the XIAN minimum"),
+        "minimum_usdc": units(args.minimum_usdc, "the USDC minimum"),
+        "bridge": _bridge(args.bridge_address, args.wrapped_supply),
         "transition_chi": args.transition_chi,
         "chi_per_xian": contracts["chi_cost"]["initial_rate"],
         "sha256": hashlib.sha256(args.snapshot.read_bytes()).hexdigest(),
@@ -267,6 +306,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--bundle", type=Path, default=CONTRACTS / "contracts_mainnet.json")
     parser.add_argument("--minimum-xian", default="10", help="lowest balance of a listed address")
+    parser.add_argument(
+        "--minimum-usdc", default="1", help="USDC that keeps an address with less XIAN"
+    )
+    parser.add_argument("--bridge-address", help="address of the old bridge, to check its balance")
+    parser.add_argument("--wrapped-supply", help="wrapped XIAN on the other chain")
     parser.add_argument("--transition-chi", type=int, default=4096, help="price of one upgrade")
     parser.add_argument("--output-dir", type=Path, required=True)
     return parser
@@ -282,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
     for name, document in documents.items():
         path = args.output_dir / f"{name}.json"
         path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(documents["report"]["supply"] | documents["report"]["top_up"], indent=2))
+    report = documents["report"]
+    print(json.dumps({k: report[k] for k in ("rule", "ignored", "top_up", "supply")}, indent=2))
     return 0
 
 
