@@ -19,6 +19,10 @@ Helpers that generate and validate the committed network assets.
   `mainnet_allocations.py` parses that file for both scripts and refuses any
   entry that would not reach genesis exactly as written. If
   `contracts/mainnet_account_registry.json` exists, it goes into the bundle too.
+- `launch_people.py` puts the operators with their bonus stakes, the three foundation
+  members, the two managers and all public key records into the mainnet draft. Run
+  it before `cutover_allocations.py`. For a rehearsal, run it with throwaway accounts
+  in a copy of this repository.
 - `cutover_allocations.py` turns a [balance snapshot](../contracts/README.md#balances-of-the-old-network)
   of the old network into the allocation, the list of addresses that may upgrade and a report.
 

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Put the operators, the foundation members and their public records into the mainnet draft.
+
+Each operator gets the bonus stake out of the share of the DAO. The input holds
+only public data. Fill it on the day of the launch, or with throwaway accounts for
+a rehearsal in a copy of this repository. The old holders come afterwards, with
+cutover_allocations.py.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+from mainnet_allocations import (  # noqa: E402
+    BONUS,
+    FOUNDATION,
+    FOUNDATION_BALANCE,
+    MAX_BONUSES,
+    SUPPLY,
+    read_unique_json,
+)
+
+CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
+FIELDS = {"operators", "foundation_members", "nameservice_manager", "dex_owner"}
+POWER = 10
+POLICY = {"version": 2, "transition_chi": 4096}
+
+
+def _check(people: dict[str, Any], records: dict[str, Any]) -> None:
+    if people.keys() != FIELDS:
+        raise ValueError(f"the people must have exactly the fields {sorted(FIELDS)}")
+    operators = [operator["account"] for operator in people["operators"]]
+    if not 1 <= len(operators) <= MAX_BONUSES:
+        raise ValueError(f"the draft needs 1 to {MAX_BONUSES} operators")
+    if len(set(operators)) != len(operators):
+        raise ValueError("an operator is named twice")
+    members = people["foundation_members"]
+    if len(members) != 3 or len(set(members)) != 3:
+        raise ValueError("the draft needs three foundation members")
+    rewarded = [_reward_account(operator) for operator in people["operators"]]
+    roles = [people["nameservice_manager"], people["dex_owner"]]
+    for account in [*operators, *members, *rewarded, *roles]:
+        if account not in records and account != FOUNDATION:
+            raise ValueError(f"there is no key record of {account}")
+
+
+def _reward_account(operator: dict[str, str]) -> str:
+    return operator.get("reward_account", operator["account"])
+
+
+def _constructor_changes(people: dict[str, Any], balances: dict[str, str]) -> dict[str, dict]:
+    operators = people["operators"]
+    names = [operator["account"] for operator in operators]
+    return {
+        "currency": {"initial_balances": balances},
+        "validators": {
+            "genesis_nodes": names,
+            "genesis_self_bonds": dict.fromkeys(names, BONUS),
+            "genesis_bonuses": dict.fromkeys(names, BONUS),
+            "genesis_powers": dict.fromkeys(names, POWER),
+            "genesis_reward_keys": {each["account"]: _reward_account(each) for each in operators},
+            "genesis_consensus_keys": {each["account"]: each["consensus_key"] for each in operators},
+        },
+        "governance": {
+            f"{level}_threshold_{part}": value
+            for level in ("approval", "emergency")
+            for part, value in (("numerator", 4), ("denominator", 5))
+        },
+        "con_nameservice": {"manager_account": people["nameservice_manager"]},
+        "con_pairs": {"owner_account": people["dex_owner"]},
+        FOUNDATION: {"seats": dict.fromkeys(people["foundation_members"], 1)},
+    }
+
+
+def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -> dict[str, str]:
+    """Change the bundle and the allocation. Returns the shares before the holders are paid."""
+    _check(people, records)
+    bonuses = BONUS * len(people["operators"])
+    balances = {
+        FOUNDATION: str(FOUNDATION_BALANCE),
+        "validators": str(bonuses),
+        "dao": str(SUPPLY - FOUNDATION_BALANCE - bonuses),
+    }
+    allocation_path = contracts_dir / "mainnet_allocations.json"
+    allocation = read_unique_json(allocation_path)
+    allocation["currency"]["balances"] = balances
+    bundle_path = contracts_dir / "contracts_mainnet.json"
+    bundle = read_unique_json(bundle_path)
+    changes = _constructor_changes(people, balances)
+    for contract in bundle["contracts"]:
+        if contract["name"] in changes:
+            contract["constructor_args"] |= changes[contract["name"]]
+    bundle["account_registry"] = {"policy": POLICY, "records": dict(sorted(records.items()))}
+    for path, document in ((allocation_path, allocation), (bundle_path, bundle)):
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return balances
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
+    parser.add_argument("--people", type=Path, required=True, help="who runs what, by account")
+    parser.add_argument("--records", type=Path, required=True, help="public key records by account")
+    parser.add_argument("--contracts-dir", type=Path, default=CONTRACTS)
+    args = parser.parse_args(argv)
+    people = read_unique_json(args.people)
+    try:
+        balances = fill(args.contracts_dir, people, read_unique_json(args.records))
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"{len(people['operators'])} operators and three foundation members: {balances}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

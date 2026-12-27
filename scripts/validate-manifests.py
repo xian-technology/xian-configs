@@ -10,7 +10,15 @@ from pathlib import Path
 from foundation_contract import FOUNDATION as FOUNDATION_SOURCE
 from foundation_contract import foundation_source
 from generate_token_factory_artifacts import verify_token_factory_artifacts
-from mainnet_allocations import ACCOUNT_KEY, FOUNDATION, load_allocation_balances, require_supply
+from mainnet_allocations import (
+    ACCOUNT_KEY,
+    BONUS,
+    FOUNDATION,
+    FOUNDATION_BALANCE,
+    MAX_BONUSES,
+    load_allocation_balances,
+    require_supply,
+)
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.numeric_wire import decode_wire_numbers
 
@@ -51,10 +59,6 @@ MAINNET_ROSTER_POLICY = {
     "min_total_bond": 500000,
 }
 MAINNET_EQUAL_POWER = 10
-# The first validators start with this much stake from the treasury.
-MAINNET_BONUS = 500_000
-MAINNET_MAX_BONUSES = 5
-FOUNDATION_BALANCE = 1_000_000
 FOUNDATION_MEMBERS = 3
 FOUNDATION_SEAT_PREFIX = f"con_dao_power.units:seat-{FOUNDATION}:"
 # Two of three votes for a payment end the vote, and it can run at once.
@@ -400,12 +404,12 @@ def validate_launch_shares(contracts: list[dict], *, bundle_path: Path) -> None:
     _validate_foundation(contracts, bundle_path=bundle_path)
     roster = find_contract(contracts, "validators", bundle_path=bundle_path)["constructor_args"]
     bonuses = roster.get("genesis_bonuses") or {}
-    if len(bonuses) > MAINNET_MAX_BONUSES or any(
-        type(bonus) is not int or bonus != MAINNET_BONUS for bonus in bonuses.values()
+    if len(bonuses) > MAX_BONUSES or any(
+        type(bonus) is not int or bonus != BONUS for bonus in bonuses.values()
     ):
         raise SystemExit(
-            f"mainnet gives at most {MAINNET_MAX_BONUSES} validators a bonus of exactly "
-            f"{MAINNET_BONUS} in {bundle_path}"
+            f"mainnet gives at most {MAX_BONUSES} validators a bonus of exactly "
+            f"{BONUS} in {bundle_path}"
         )
     balances = load_mainnet_allocations()
     if Fraction(balances.get(FOUNDATION, 0)) != FOUNDATION_BALANCE:

@@ -31,6 +31,10 @@ MANGLED_KEY_LENGTH = 32
 # the genesis bundle deploys it.
 USER_CONTRACT_PREFIX = "con_"
 FOUNDATION = "con_foundation"
+FOUNDATION_BALANCE = 1_000_000
+# The stake that each of the first validators gets from the treasury.
+BONUS = 500_000
+MAX_BONUSES = 5
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
