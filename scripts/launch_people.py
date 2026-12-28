@@ -31,9 +31,20 @@ POWER = 10
 POLICY = {"version": 2, "transition_chi": 4096}
 
 
+def _exact(value: Any, fields: set[str], what: str) -> None:
+    if not isinstance(value, dict) or value.keys() != fields:
+        raise ValueError(f"{what} must have exactly the fields {sorted(fields)}")
+
+
+def _check_operator(operator: Any, what: str) -> None:
+    optional = {"reward_account"} if "reward_account" in operator else set()
+    _exact(operator, {"account", "consensus_key"} | optional, what)
+
+
 def _check(people: dict[str, Any], records: dict[str, Any]) -> None:
-    if people.keys() != FIELDS:
-        raise ValueError(f"the people must have exactly the fields {sorted(FIELDS)}")
+    _exact(people, FIELDS, "the people")
+    for number, operator in enumerate(people["operators"], 1):
+        _check_operator(operator, f"operator {number}")
     operators = [operator["account"] for operator in people["operators"]]
     if not 1 <= len(operators) <= MAX_BONUSES:
         raise ValueError(f"the draft needs 1 to {MAX_BONUSES} operators")
@@ -112,8 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--records", type=Path, required=True, help="public key records by account")
     parser.add_argument("--contracts-dir", type=Path, default=CONTRACTS)
     args = parser.parse_args(argv)
-    people = read_unique_json(args.people)
     try:
+        people = read_unique_json(args.people)
         balances = fill(args.contracts_dir, people, read_unique_json(args.records))
     except ValueError as error:
         raise SystemExit(str(error)) from error

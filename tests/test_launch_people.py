@@ -131,6 +131,10 @@ def test_votes_of_governance_need_four_of_five(contracts, people, records):
         (lambda p: p.update(dex_owner="ee" * 32), "no key record"),
         (lambda p: p.pop("dex_owner"), "fields"),
         (lambda p: p.update(extra=1), "fields"),
+        # A typo in the optional field would send the rewards to the operator.
+        (lambda p: p["operators"][4].update(reward_acount=MEMBERS[0]), "operator 5 .*fields"),
+        (lambda p: p["operators"][4].pop("consensus_key"), "operator 5 .*fields"),
+        (lambda p: p.update(operators=OPERATORS), "operator 1 .*fields"),
     ],
 )
 def test_incomplete_people_are_refused_before_anything_is_written(
@@ -153,3 +157,11 @@ def test_the_command_writes_the_two_files(contracts, people, records, tmp_path, 
     _, bundle = _arguments(contracts)
     assert set(bundle["account_registry"]["records"]) == {*OPERATORS, *MEMBERS}
     assert "5 operators" in capsys.readouterr().out
+
+
+def test_the_command_names_a_file_that_is_not_json(contracts, records, tmp_path):
+    (tmp_path / "people").write_text("{")
+    (tmp_path / "records").write_text(json.dumps(records))
+    arguments = ["--people", str(tmp_path / "people"), "--records", str(tmp_path / "records")]
+    with pytest.raises(SystemExit, match="line 1"):
+        launch_people.main([*arguments, "--contracts-dir", str(contracts)])
