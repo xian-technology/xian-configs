@@ -12,7 +12,7 @@ bundles that select and configure them.
   penalties, proposals and the treasury
 - `token_factory.s.py` — creates tokens; built from [templates/](templates/README.md)
 - `time_checkpoints.s.py` — trusted block times for other contracts
-- `con_nameservice.s.py`, `con_name_auctions.s.py`, `con_pairs.s.py`, `con_dex.s.py`, `con_dex_helper.s.py`,
+- `con_nameservice.s.py`, `con_name_auctions.s.py`, `con_name_offers.s.py`, `con_pairs.s.py`, `con_dex.s.py`, `con_dex_helper.s.py`,
   `con_dao_power.s.py`, `con_dao_factory.s.py` — copies of product contracts
 - `con_foundation.s.py` — the DAO of the Xian Foundation, only in the mainnet bundle
 - `con_native_shielded_pool.s.py` — private payments, only in the `local-matrict` bundle
@@ -42,7 +42,7 @@ bundles that select and configure them.
   The launch policy suite reserves at least 44 KiB below the 1 MiB compiled
   IR limit for each contract.
 - Every bundle also deploys the nameservice (`con_nameservice`) with its auctions
-  (`con_name_auctions`), which it allows from the start, the DEX
+  (`con_name_auctions`) and offers (`con_name_offers`), which it allows from the start, the DEX
   (`con_pairs`, `con_dex`, `con_dex_helper`) and the two contracts behind DAOs
   (`con_dao_power`, `con_dao_factory`), so nobody can take these names first.
   Their own repositories develop them. `product_contracts.json` pins the

@@ -324,6 +324,8 @@ def revoke_approval(name: str, to: str):
 def transfer_from(name: str, to: str, main_account: str):
     require_account(to)
     assert_if_contract_is_approved(ctx.caller)
+    # A contract that did not ask for the name might never give it back.
+    assert ctx.caller == to or not importlib.exists(to), "A contract fetches the name itself."
     key = require_owned_name(name, main_account)
     assert approvals[key, generations[key], to], "Name is not approved for transfer"
     move_name(key, main_account, to)

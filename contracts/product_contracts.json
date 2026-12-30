@@ -2,14 +2,20 @@
   {
     "name": "con_nameservice",
     "bundle": "xian-names/contract-bundle.json",
-    "version": "0.7.0",
-    "sha256": "f1320524ce632ab10efc6cb9bb403b43e398dd56639013a72714a2dd0250a2d4"
+    "version": "0.8.0",
+    "sha256": "df7348a1801b8999bdc174bdcf8af2a5e7a00599d7aa5702c8350689e386e2c0"
   },
   {
     "name": "con_name_auctions",
     "bundle": "xian-names/contract-bundle.json",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "sha256": "12d4959241ef3e32331f3fe2ce482ef082171f225ee73bcf5e5f320737d33c24"
+  },
+  {
+    "name": "con_name_offers",
+    "bundle": "xian-names/contract-bundle.json",
+    "version": "0.8.0",
+    "sha256": "0118600fe639a45fd5b27a8ffa2d13d4191be7cc76143c61a54d7b9759fa1f83"
   },
   {
     "name": "con_pairs",

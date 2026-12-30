@@ -41,7 +41,7 @@ There are two networks and three bundles:
 
 ### Products in genesis
 
-Every bundle deploys the nameservice with its auctions, the DEX and the two contracts behind DAOs,
+Every bundle deploys the nameservice with its auctions and offers, the DEX and the two contracts behind DAOs,
 so that nobody can take these names first. Their own repos develop them;
 `contracts/product_contracts.json` pins the copies here. Other products, such as
 the NFT marketplace and the stable protocol, are installed on a running network

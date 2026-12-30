@@ -115,12 +115,18 @@
         "price_forever": 10000,
         "registration_open": true,
         "allowed_contracts": [
-          "con_name_auctions"
+          "con_name_auctions",
+          "con_name_offers"
         ]
       }
     },
     {
       "name": "con_name_auctions",
+      "owner": null,
+      "constructor_args": null
+    },
+    {
+      "name": "con_name_offers",
       "owner": null,
       "constructor_args": null
     },
