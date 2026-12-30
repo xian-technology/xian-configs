@@ -1,9 +1,9 @@
 [
   {
     "name": "con_nameservice",
-    "bundle": "xian-contracts/contracts/nameservice/contract-bundle.json",
-    "version": "0.6.0",
-    "sha256": "306419f18891af30c0cfe88fcce280eef950514ae5f154ce40523c10de7c5424"
+    "bundle": "xian-names/contract-bundle.json",
+    "version": "0.7.0",
+    "sha256": "4ea82168c5c101ea1cd19fe45bd6e6e59c743df9f150ec73235e8d680f2eca34"
   },
   {
     "name": "con_pairs",

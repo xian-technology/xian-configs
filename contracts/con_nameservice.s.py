@@ -31,13 +31,14 @@ approvals = Hash(default_value=False)
 name_records = Hash(default_value=None)
 primary_names = Hash(default_value=None)
 
+# Both purchases say what was paid, and for how many days; 0 days means forever.
 NameRegisteredEvent = LogEvent(
     "NameRegistered",
-    {"name": indexed(str), "owner": indexed(str)},
+    {"name": indexed(str), "owner": indexed(str), "price": int, "days": int},
 )
 NameRenewedEvent = LogEvent(
     "NameRenewed",
-    {"name": indexed(str), "owner": indexed(str)},
+    {"name": indexed(str), "owner": indexed(str), "price": int, "days": int},
 )
 NameTransferredEvent = LogEvent(
     "NameTransferred",
@@ -178,28 +179,30 @@ def set_owner(key: str, owner: str):
     generations[key] += 1
 
 
+# What a purchase costs now, and for how many days.
+def sale_terms(forever: bool):
+    if forever:
+        return {"price": forever_price.get(), "days": 0}
+    return {
+        "price": mint_price.get(),
+        "days": validate_lease_days(registration_period.get()),
+    }
+
+
 def take_payment(price: int):
     currency.transfer_from(amount=price, to=manager.get(), main_account=ctx.caller)
 
 
-def buy_forever(key: str):
-    take_payment(forever_price.get())
-    permanent[key] = True
-
-
 def start_lease(key: str, base: Any, days: int):
-    price = mint_price.get()
-    anchor_height = request_time_anchor()
-    take_payment(price)
-    lease_anchor_heights[key] = anchor_height
+    lease_anchor_heights[key] = request_time_anchor()
     lease_base_expiries[key] = base
     lease_period_days[key] = days
 
 
-def extend_lease(key: str):
+def extend_lease(key: str, days: int):
     base = effective_expiry(key)
-    days = validate_lease_days(registration_period.get())
     if base is None:
+        # The terms bought before still wait for their start.
         base = lease_base_expiries[key]
         days = lease_period_days[key] + days
     start_lease(key, base, validate_lease_days(days, base))
@@ -263,12 +266,16 @@ def mint_name(name: str, forever: bool = False):
     assert not importlib.exists(key), "This is the name of a contract."
     assert active_name(key) is None, "Name already exists and has not expired yet."
 
+    sale = sale_terms(forever)
+    take_payment(sale["price"])
     if forever:
-        buy_forever(key)
+        permanent[key] = True
     else:
-        start_lease(key, None, validate_lease_days(registration_period.get()))
+        start_lease(key, None, sale["days"])
     set_owner(key, ctx.caller)
-    NameRegisteredEvent({"name": key, "owner": ctx.caller})
+    NameRegisteredEvent({
+        "name": key, "owner": ctx.caller, "price": sale["price"], "days": sale["days"]
+    })
 
 
 @export
@@ -277,11 +284,15 @@ def renew_name(name: str, forever: bool = False):
     key = require_owned_name(name, ctx.caller)
     assert not permanent[key], "This name is yours forever."
 
+    sale = sale_terms(forever)
+    take_payment(sale["price"])
     if forever:
-        buy_forever(key)
+        permanent[key] = True
     else:
-        extend_lease(key)
-    NameRenewedEvent({"name": key, "owner": ctx.caller})
+        extend_lease(key, sale["days"])
+    NameRenewedEvent({
+        "name": key, "owner": ctx.caller, "price": sale["price"], "days": sale["days"]
+    })
 
 
 @export
