@@ -19,6 +19,9 @@ from mainnet_allocations import (
     load_allocation_balances,
     require_supply,
 )
+from xian.account_registry import LEGACY_PREFIX, RECORD_PREFIX, validate_account_genesis
+from xian.genesis_builder import build_bundle_network_genesis
+from xian.node_setup import genesis_sha256
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 from xian_runtime_types.numeric_wire import decode_wire_numbers
 
@@ -109,17 +112,6 @@ GENESIS_ROLES = (
     "con_nameservice.manager",
     "con_pairs.owner",
 )
-
-try:
-    from xian.account_registry import LEGACY_PREFIX, RECORD_PREFIX, validate_account_genesis
-    from xian.genesis_builder import build_bundle_network_genesis
-    from xian.node_setup import genesis_sha256
-    from xian_cli.models import read_network_manifest
-except ModuleNotFoundError as exc:
-    raise SystemExit(
-        "xian-cli must be installed in the current environment; run this "
-        "script via `uv run --project ../xian-cli python ./scripts/validate-manifests.py`"
-    ) from exc
 
 
 def find_contract(
@@ -880,13 +872,26 @@ CANONICAL_NETWORK_RULES = {
 }
 
 
+def _read_network_manifest(path: Path) -> dict:
+    try:
+        from xian_cli.models import read_network_manifest
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"xian_cli", "xian_cli.models"}:
+            raise
+        raise SystemExit(
+            "xian-cli must be installed in the current environment; run this "
+            "script via `uv run --project ../xian-cli python ./scripts/validate-manifests.py`"
+        ) from exc
+    return read_network_manifest(path)
+
+
 def validate_network_manifests() -> None:
     manifest_paths = sorted((REPO_ROOT / "networks").glob("*/manifest.json"))
     if not manifest_paths:
         raise SystemExit("no canonical manifests found under networks/")
 
     for manifest_path in manifest_paths:
-        manifest = read_network_manifest(manifest_path)
+        manifest = _read_network_manifest(manifest_path)
         network = manifest_path.parent.name
         if manifest["name"] != network:
             raise SystemExit(f"manifest name must match its network directory in {manifest_path}")

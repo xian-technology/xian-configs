@@ -24,6 +24,16 @@ CANONICAL = {
 }
 
 
+def test_rehearsal_can_validate_bundles_without_xian_cli(monkeypatch):
+    monkeypatch.setitem(sys.modules, "xian_cli.models", None)
+    checks = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(checks)
+
+    checks.validate_contract_bundles()
+    with pytest.raises(SystemExit, match="xian-cli must be installed"):
+        checks.validate_network_manifests()
+
+
 def _manifest_with(tmp_path: Path, fee_policy) -> Path:
     manifest = json.loads((ROOT / "networks" / "local" / "manifest.json").read_text())
     if fee_policy is None:
