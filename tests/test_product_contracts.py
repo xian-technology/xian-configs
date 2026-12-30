@@ -62,6 +62,7 @@ def test_genesis_deploys_the_products_under_one_account(network, names_open):
     [validator] = state["validators.active_validators"]
     assert {state[role] for role in ROLES} == {validator}
     assert state["con_nameservice.enabled"] is names_open
+    assert state["con_nameservice.mint_price"] == 5000
     assert state["con_dao_factory.power_contract"] == "con_dao_power"
     assert state["con_dao_power.unlock_seconds"] == 3 * 24 * 60 * 60
 

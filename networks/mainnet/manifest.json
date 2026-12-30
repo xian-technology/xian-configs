@@ -26,7 +26,7 @@
     "allocation_source": "../../contracts/mainnet_allocations.json",
     "finalization_required": [
       "replace the draft allocation with the accepted launch allocation",
-      "accept the nameservice manager, price and opening, and the owner of the DEX",
+      "accept the nameservice manager and opening, and the owner of the DEX",
       "accept how long voting tokens stay locked after a DAO member unlocks them",
       "approve the Malachite genesis validator roster and signing policy",
       "name up to five first validators with a bonus of 500000 XIAN each, and move their sum from dao to validators in the allocation",

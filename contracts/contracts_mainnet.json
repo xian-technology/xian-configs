@@ -130,7 +130,7 @@
       "owner": null,
       "constructor_args": {
         "manager_account": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e",
-        "price": 1,
+        "price": 5000,
         "registration_open": false
       }
     },
