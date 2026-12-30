@@ -3,7 +3,13 @@
     "name": "con_nameservice",
     "bundle": "xian-names/contract-bundle.json",
     "version": "0.7.0",
-    "sha256": "4ea82168c5c101ea1cd19fe45bd6e6e59c743df9f150ec73235e8d680f2eca34"
+    "sha256": "f1320524ce632ab10efc6cb9bb403b43e398dd56639013a72714a2dd0250a2d4"
+  },
+  {
+    "name": "con_name_auctions",
+    "bundle": "xian-names/contract-bundle.json",
+    "version": "0.7.0",
+    "sha256": "12d4959241ef3e32331f3fe2ce482ef082171f225ee73bcf5e5f320737d33c24"
   },
   {
     "name": "con_pairs",

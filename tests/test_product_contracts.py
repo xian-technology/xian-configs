@@ -1,4 +1,4 @@
-"""The nameservice, the DEX and the DAO factory exist from the genesis block on."""
+"""The names, the DEX and the DAO factory exist from the genesis block on."""
 
 import hashlib
 import importlib.util
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 PRODUCTS = (
     "con_nameservice",
+    "con_name_auctions",
     "con_pairs",
     "con_dex",
     "con_dex_helper",
@@ -64,6 +65,7 @@ def test_genesis_deploys_the_products_under_one_account(network, names_open):
     assert state["con_nameservice.enabled"] is names_open
     assert state["con_nameservice.mint_price"] == 500
     assert state["con_nameservice.forever_price"] == 10_000
+    assert state["con_nameservice.contracts_allowlist"] == ["con_name_auctions"]
     assert state["con_dao_factory.power_contract"] == "con_dao_power"
     assert state["con_dao_power.unlock_seconds"] == 3 * 24 * 60 * 60
 

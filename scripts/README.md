@@ -7,7 +7,7 @@ Helpers that generate and validate the committed network assets.
 
 - `validate-manifests.py` checks canonical network manifests,
   generated system assets, and contract bundles.
-- `sync-product-contracts.py` copies the nameservice, DEX and DAO contracts
+- `sync-product-contracts.py` copies the name, DEX and DAO contracts
   from the sibling checkouts `xian-names`, `xian-dex` and `xian-dao` and
   updates their pins in `contracts/product_contracts.json`. It also writes
   `con_foundation.s.py`, which is the DAO source inside the copied factory

@@ -132,8 +132,16 @@
         "manager_account": "7fa496ca2438e487cc45a8a27fd95b2efe373223f7b72868fbab205d686be48e",
         "price": 500,
         "price_forever": 10000,
-        "registration_open": false
+        "registration_open": false,
+        "allowed_contracts": [
+          "con_name_auctions"
+        ]
       }
+    },
+    {
+      "name": "con_name_auctions",
+      "owner": null,
+      "constructor_args": null
     },
     {
       "name": "con_pairs",

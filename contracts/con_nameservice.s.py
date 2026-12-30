@@ -60,6 +60,7 @@ def seed(
     price: int = 1,
     price_forever: int = 20,
     registration_open: bool = False,
+    allowed_contracts: list = None,
 ):
     # A genesis block deploys this as "sys", an account nobody can sign for.
     if manager_account is None:
@@ -70,7 +71,7 @@ def seed(
     assert isinstance(registration_open, bool), "registration_open must be True or False."
     manager.set(manager_account)
     enabled.set(registration_open)
-    contracts_allowlist.set([])
+    allow_contracts(allowed_contracts or [])
     mint_price.set(price)
     forever_price.set(price_forever)
     registration_period.set(365)
@@ -133,6 +134,12 @@ def require_price(price: int):
 # Text such as "false" must not buy the more expensive choice.
 def require_choice(forever: bool):
     assert isinstance(forever, bool), "forever must be True or False."
+
+
+# In a text, a part of an allowed name would count as allowed too.
+def allow_contracts(contracts: list):
+    assert isinstance(contracts, list), "The allowed contracts must be a list."
+    contracts_allowlist.set(contracts)
 
 
 def assert_is_manager():
@@ -404,7 +411,7 @@ def accept_manager_role():
 @export
 def set_contract_allowlist(contracts: list):
     assert_is_manager()
-    contracts_allowlist.set(contracts)
+    allow_contracts(contracts)
 
 
 @export
