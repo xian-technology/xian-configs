@@ -262,8 +262,10 @@ tool also checks that the old bridge holds as much XIAN as is wrapped on Solana.
 
 Totals that don't match and addresses that appear twice are refused. The same
 inputs give the same bytes. An address in `--records` follows the same rule, but is
-not listed and gets no top-up, because it already has new keys. Start from the shares without holders (`--base`), because the tool
-refuses its own output as a base. Copy the first two files into this directory,
+not listed and gets no top-up, because it already has new keys. Always rerun
+with the original shares before payments (`--base`). Keep the generated notes
+intact. They identify a prior cutover even if all holders now have key records,
+so the tool can refuse to pay them again. Copy the first two files into this directory,
 run `../scripts/sync-mainnet-allocations.py`, and validate.
 
 ## Validator and account keys

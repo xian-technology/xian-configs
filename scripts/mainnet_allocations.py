@@ -115,7 +115,11 @@ def _require_balances(payload: dict[str, Any], path: Path) -> dict[str, Any]:
 
 def load_allocation_balances(path: Path) -> dict[str, str]:
     """The allocation balances by account, as the exact decimal text written."""
-    payload = read_unique_json(path)
+    return allocation_balances(read_unique_json(path), path)
+
+
+def allocation_balances(payload: dict[str, Any], path: Path) -> dict[str, str]:
+    """Validate the same document whose allocation notes the caller inspected."""
     _require_header(payload, path)
     balances = _require_balances(payload, path)
     normalized = {

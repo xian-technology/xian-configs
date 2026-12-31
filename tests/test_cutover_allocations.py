@@ -349,6 +349,17 @@ def test_the_result_cannot_be_the_base_of_another_run(run):
         run([(B, "50", "0")], base_path=first, name="second")
 
 
+@pytest.mark.parametrize("registered_before", [True, False])
+def test_adding_records_cannot_pay_the_same_holder_twice(run, tmp_path, registered_before):
+    rows = [(A, "50", "0")]
+    records = {A: {"version": 1}}
+    first = run(rows, records=records if registered_before else {})["mainnet_allocations"]
+    assert load_allocation_balances(first)[A] == "50"
+    with pytest.raises(SystemExit, match="already contains"):
+        run(rows, records=records, base_path=first, name="second")
+    assert not (tmp_path / "second").exists()
+
+
 def test_a_base_with_another_supply_is_refused(run, tmp_path):
     other = tmp_path / "other.json"
     base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())

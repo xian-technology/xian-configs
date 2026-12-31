@@ -28,7 +28,7 @@ from mainnet_allocations import (  # noqa: E402
     ACCOUNT_NAME,
     AMOUNT_TEXT,
     MANGLED_KEY_LENGTH,
-    load_allocation_balances,
+    allocation_balances,
     read_unique_json,
     require_supply,
 )
@@ -38,6 +38,8 @@ SCHEMA = "xian.balance_snapshot.v1"
 ASSETS = ("XIAN", "USDC")
 UNIT = 10**30  # the VM keeps 30 fractional digits
 DAO = "dao"
+# Keep this existing marker stable so earlier runs are recognized too.
+CUTOVER_NOTE = "built by scripts/cutover_allocations.py. They come out of the share of the DAO."
 # Entries whose balance is not carried over, by the reason.
 LEFT = ("uppercase", "invalid_key", "contract_name")
 
@@ -119,9 +121,16 @@ def _upgrade_cost(transition_chi: int, chi_per_xian: int, minimum: int) -> int:
 
 
 def load_shares(path: Path, records: dict) -> dict[str, int]:
-    shares = load_allocation_balances(path)
+    document = read_unique_json(path)
+    shares = allocation_balances(document, path)
     require_supply(shares)
-    # The output of a run has the holders in it. A second run would pay them twice.
+    # A registered holder may have a separate founding share. The address
+    # alone cannot tell us whether this document has paid the holder too.
+    notes = document.get("notes")
+    if isinstance(notes, list) and any(
+        isinstance(note, str) and note.endswith(CUTOVER_NOTE) for note in notes
+    ):
+        raise ValueError(f"{path} already contains the result of a cutover")
     if holders := sorted(filter(ACCOUNT_KEY.fullmatch, shares.keys() - records.keys())):
         raise ValueError(f"{path} already contains a holder: {holders[0]}")
     return {name: units(amount, name) for name, amount in shares.items()}
@@ -215,8 +224,7 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
             "chain_id": "xian-mainnet-1",
             "currency": {"balances": {name: text(amount) for name, amount in balances.items()}},
             "notes": [
-                f"Balances of {source['chain_id']} at height {source['height']}, "
-                "built by scripts/cutover_allocations.py. They come out of the share of the DAO.",
+                f"Balances of {source['chain_id']} at height {source['height']}, {CUTOVER_NOTE}",
                 f"Addresses with less than {rule['minimum_xian']} XIAN and less than "
                 f"{rule['minimum_usdc']} USDC are not included: {small['addresses']} addresses "
                 f"with {small['xian']} XIAN, which stay with the DAO, and {small['usdc']} USDC.",
