@@ -224,6 +224,9 @@ uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
 Its header has the same application hash as the export, so it proves the height.
 The reply must be successful. Both tools check the source chain ID, positive
 integer height and 64-digit hexadecimal block hash before writing outputs.
+To check the exact export against a separately agreed digest, add
+`--sha256 "$EXPORT_SHA256"` to the snapshot command. It refuses an empty
+value, including an unset variable expanded by the shell.
 Use a USDC contract distinct from `currency`. A negative validator deposit, a
 non-list genesis or a malformed amount stops conversion before the snapshot
 is written. Plain fractional numbers in the active stream report are stored

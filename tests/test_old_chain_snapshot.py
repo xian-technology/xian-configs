@@ -227,6 +227,16 @@ def test_the_export_hash_is_the_one_of_the_file(run, tmp_path):
         run(arguments=["--sha256", "00" * 32])
 
 
+def test_empty_export_pin_cannot_replace_the_reviewed_snapshot(run, tmp_path):
+    run()
+    files = list((tmp_path / "out").glob("*.json"))
+    before = {path: path.read_bytes() for path in files}
+    changed = STATE | {"currency.balances:" + ALICE: 100}
+    with pytest.raises(SystemExit, match="another SHA-256"):
+        run(changed, arguments=["--sha256", ""])
+    assert {path: path.read_bytes() for path in files} == before
+
+
 def test_the_size_of_the_pieces_read_does_not_matter(run, monkeypatch):
     expected = run()
     # Every place of the file is the end of a piece once, also inside of a number.

@@ -330,7 +330,7 @@ def convert(state: OldState, source: dict[str, Any]) -> dict[str, dict]:
 
 def _run(args: argparse.Namespace) -> dict[str, dict]:
     state = read_export(args.export, args.usdc_contract)
-    if args.sha256 and args.sha256.lower() != state.sha256:
+    if args.sha256 is not None and args.sha256.lower() != state.sha256:
         raise ValueError(f"the export has another SHA-256: {state.sha256}")
     return convert(state, prove_height(state, read_unique_json(args.next_block)))
 
