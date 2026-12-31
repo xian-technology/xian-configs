@@ -6,6 +6,7 @@ EXECUTION_SECONDS = 1209600
 MAX_ACTIONS = 10
 MAX_OPEN_PROPOSALS = 5
 MAX_PAGE = 50
+VOTE_SCALE = 10 ** 30
 CHOICES = ('for', 'against', 'abstain')
 SETTINGS = ('voting_seconds', 'delay_seconds', 'quorum_percent', 'quorum_votes', 'approval_percent', 'proposal_votes', 'early_close')
 profile = Variable()
@@ -135,6 +136,14 @@ def track_open_proposal(proposer: str, proposal_id: int):
     still_open.append(proposal_id)
     open_proposals[proposer] = still_open
 
+def scaled_units(value):
+    whole = int(value)
+    return whole * VOTE_SCALE + int((value - whole) * VOTE_SCALE)
+
+def required_votes(total, percentage):
+    units = mul_div_ceil(scaled_units(total), scaled_units(percentage), 100 * VOTE_SCALE)
+    return units / VOTE_SCALE
+
 @export(typecheck=True)
 def propose(title: str, description: str='', calls: list=None) -> int:
     require_text(title, 'Title', 120, True)
@@ -152,7 +161,7 @@ def propose(title: str, description: str='', calls: list=None) -> int:
     proposal_id = proposal_count.get() + 1
     track_open_proposal(proposer, proposal_id)
     proposal_count.set(proposal_id)
-    proposals[proposal_id] = {'proposer': proposer, 'title': title, 'calls': len(calls), 'height': time_checkpoints.request_anchor(), 'created_at': now, 'snapshot': snapshot, 'total_power': total, 'quorum': max(total * current['quorum_percent'] / 100, current['quorum_votes']), 'approval_percent': current['approval_percent'], 'voting_seconds': current['voting_seconds'], 'delay_seconds': current['delay_seconds'], 'early_close': current['early_close']}
+    proposals[proposal_id] = {'proposer': proposer, 'title': title, 'calls': len(calls), 'height': time_checkpoints.request_anchor(), 'created_at': now, 'snapshot': snapshot, 'total_power': total, 'quorum': max(required_votes(total, current['quorum_percent']), current['quorum_votes']), 'approval_percent': current['approval_percent'], 'voting_seconds': current['voting_seconds'], 'delay_seconds': current['delay_seconds'], 'early_close': current['early_close']}
     descriptions[proposal_id] = description
     actions[proposal_id] = calls
     ProposedEvent({'proposal_id': proposal_id, 'proposer': proposer, 'title': title})
@@ -184,7 +193,7 @@ def closing_time(proposal_id: int, proposal: dict):
 
 def is_approved(proposal: dict, votes: dict):
     decided = votes['for'] + votes['against']
-    return votes['for'] > votes['against'] and votes['for'] * 100 >= proposal['approval_percent'] * decided and (votes['for'] + votes['abstain'] >= proposal['quorum'])
+    return votes['for'] > votes['against'] and votes['for'] >= required_votes(decided, proposal['approval_percent']) and (votes['for'] + votes['abstain'] >= proposal['quorum'])
 
 def is_certain(proposal: dict, votes: dict):
     rest = proposal['total_power'] - votes['for'] - votes['abstain']
