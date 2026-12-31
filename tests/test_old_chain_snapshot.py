@@ -180,6 +180,25 @@ def test_a_negative_balance_is_named_and_left_out(run):
     assert report["supply"]["balances"] == "111111106.000000000000000000000000000001"
 
 
+def test_refunding_deposits_does_not_change_the_source_for_a_second_conversion(tmp_path):
+    state = old_chain_snapshot.read_export(write_export(tmp_path / "export.json"), "con_usdc")
+    source = {"chain_id": "old-chain", "height": HEIGHT, "block_hash": BLOCK_HASH}
+    first = old_chain_snapshot.convert(state, source)
+    assert old_chain_snapshot.convert(state, source) == first
+
+
+def test_the_native_ledger_is_not_a_usdc_contract(run):
+    with pytest.raises(SystemExit, match="USDC contract"):
+        run(arguments=["--usdc-contract", "currency"])
+
+
+@pytest.mark.parametrize("held", [0, None])
+def test_zero_or_no_deposits_leave_the_escrow_intact(run, held):
+    _, report = run(STATE | {"masternodes.holdings:" + owner: held for owner in (BOB, CAROL)})
+    escrow = next(row for row in report["contracts"] if row["name"] == "masternodes")
+    assert escrow["XIAN"] == "100"
+
+
 def test_two_nodes_get_the_same_snapshot_when_only_the_order_of_nonces_differs(run, tmp_path):
     nonces = [(ALICE, 4), (BOB, 7)]
     _, first = run(nonces=nonces, name="a")
@@ -236,6 +255,7 @@ def test_the_height_must_be_proven_by_the_next_block(run, change, message):
         ({"currency.balances:" + ALICE: fixed("ten")}, "is no amount"),
         ({"currency.balances:a:b:c": 1}, "a:b:c"),
         ({"masternodes.holdings:" + BOB: 71}, "more than masternodes holds"),
+        ({"masternodes.holdings:" + BOB: fixed("-0.25")}, "negative deposit"),
         ({"con_usdc.__code__": None}, "con_usdc is not deployed"),
     ],
 )

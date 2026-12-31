@@ -182,6 +182,8 @@ def signed(units: int) -> str:
 
 
 def read_export(path: Path, usdc: str) -> OldState:
+    if usdc == LEDGER:
+        raise ValueError(f"the USDC contract must be distinct from {LEDGER}")
     reader, state = ExportReader(path), OldState(usdc)
     digest, last = hashlib.sha256(), ""
     with reader.file:
@@ -221,15 +223,19 @@ def prove_height(state: OldState, next_block: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def return_deposits(balances: dict[str, int], deposits: dict[str, int]) -> None:
+def return_deposits(balances: dict[str, int], deposits: dict[str, int]) -> dict[str, int]:
     """The deposits of the validators are in the balance of the contract that kept them."""
     if not deposits:
-        return
+        return balances
+    balances = balances.copy()
     balances[ESCROW] = balances.get(ESCROW, 0) - sum(deposits.values())
     if balances[ESCROW] < 0:
         raise ValueError(f"the deposits are more than {ESCROW} holds")
     for owner, deposit in deposits.items():
+        if deposit < 0:
+            raise ValueError(f"negative deposit for {owner}")
         balances[owner] = balances.get(owner, 0) + deposit
+    return balances
 
 
 def split_negative(balances: dict[str, int]) -> tuple[dict[str, int], dict[str, str]]:
@@ -266,9 +272,9 @@ def convert(state: OldState, source: dict[str, Any]) -> dict[str, dict]:
     if "__code__" not in state.contracts.get(state.usdc, {}):
         raise ValueError(f"{state.usdc} is not deployed on the old network")
     ledger = sum(state.balances["XIAN"].values())
-    return_deposits(state.balances["XIAN"], state.deposits)
+    refunded = return_deposits(state.balances["XIAN"], state.deposits)
     held, negative = {}, {}
-    for asset, balances in state.balances.items():
+    for asset, balances in (state.balances | {"XIAN": refunded}).items():
         held[asset], negative[asset] = split_negative(balances)
     rows = [
         {"address": name} | {asset: text(held[asset].get(name, 0)) for asset in held}

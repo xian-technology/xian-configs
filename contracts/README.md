@@ -222,6 +222,8 @@ uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
 
 `next-block.json` is the reply of an old node to `/block?height=` one after the export.
 Its header has the same application hash as the export, so it proves the height.
+Use a USDC contract distinct from `currency`. A negative validator deposit stops
+the conversion for reconciliation before the snapshot is written.
 The first tool also writes `snapshot_report.json`:
 
 - `export`: SHA-256 of the file, and `state_sha256`, which is the same on every node
