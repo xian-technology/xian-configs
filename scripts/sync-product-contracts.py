@@ -37,14 +37,18 @@ def sync(contracts_dir: Path, workspace: Path, *, check: bool) -> list[str]:
     pins_path = contracts_dir / "product_contracts.json"
     pins = json.loads(pins_path.read_text(encoding="utf-8"))
     releases = [current_release(pin, workspace) for pin in pins]
-    changes = [
-        f"{old['name']} {old['version']} -> {new['version']}"
-        for old, (new, _) in zip(pins, releases, strict=True)
-        if old != new
-    ]
-    if not check:
-        for pin, source in releases:
-            (contracts_dir / f"{pin['name']}.s.py").write_bytes(source)
+    changes = []
+    for old, (new, source) in zip(pins, releases, strict=True):
+        copy = contracts_dir / f"{new['name']}.s.py"
+        if old != new:
+            changes.append(f"{old['name']} {old['version']} -> {new['version']}")
+        elif not copy.is_file() or copy.read_bytes() != source:
+            changes.append(f"{copy.name} differs from its source")
+        else:
+            continue
+        if not check:
+            copy.write_bytes(source)
+    if not check and changes:
         current = [pin for pin, _ in releases]
         pins_path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
     return changes

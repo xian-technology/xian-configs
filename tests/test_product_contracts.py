@@ -135,3 +135,46 @@ def test_sync_refuses_a_source_its_own_bundle_does_not_pin(workspace):
     with pytest.raises(SystemExit, match="con_shop"):
         sync.sync(contracts, root, check=False)
     assert (contracts / "con_shop.s.py").read_text() == "# old source\n"
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed"])
+def test_sync_check_verifies_the_copy_even_if_its_pin_is_current(workspace, damage):
+    root, contracts, _ = workspace
+    sync.sync(contracts, root, check=False)
+    copy = contracts / "con_shop.s.py"
+    if damage == "missing":
+        copy.unlink()
+    else:
+        copy.write_text("# stale\n")
+
+    assert sync.sync(contracts, root, check=True) == ["con_shop.s.py differs from its source"]
+    assert (copy.read_text() if copy.exists() else None) == (
+        None if damage == "missing" else "# stale\n"
+    )
+    sync.sync(contracts, root, check=False)
+    assert copy.read_text() == "# new source\n"
+    assert sync.sync(contracts, root, check=True) == []
+
+
+def test_sync_command_checks_products_and_generated_foundation_without_writing(
+    workspace, monkeypatch, capsys
+):
+    root, contracts, _ = workspace
+    (contracts / "con_dao_factory.s.py").write_text('DAO_SOURCE = "foundation"')
+    monkeypatch.setattr(sync, "CONTRACTS_DIR", contracts)
+    monkeypatch.setattr(sync, "WORKSPACE", root)
+    monkeypatch.setattr(sys, "argv", ["sync-product-contracts.py", "--check"])
+    assert sync.main() == 1
+    assert "con_foundation.s.py" in capsys.readouterr().out
+    assert not (contracts / "con_foundation.s.py").exists()
+    assert json.loads((contracts / "product_contracts.json").read_text())[0]["version"] == "1.0.0"
+
+    monkeypatch.setattr(sys, "argv", ["sync-product-contracts.py"])
+    assert sync.main() == 0
+    assert (contracts / "con_foundation.s.py").read_text() == "foundation"
+    monkeypatch.setattr(sys, "argv", ["sync-product-contracts.py", "--check"])
+    assert sync.main() == 0
+    assert "the product contracts are current" in capsys.readouterr().out
+    (contracts / "con_shop.s.py").unlink()
+    assert sync.main() == 1
+    assert "con_shop.s.py" in capsys.readouterr().out
