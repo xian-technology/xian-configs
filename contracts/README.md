@@ -222,6 +222,8 @@ uv run --project ../../xian-cli python ../scripts/cutover_allocations.py \
 
 `next-block.json` is the reply of an old node to `/block?height=` one after the export.
 Its header has the same application hash as the export, so it proves the height.
+The reply must be successful. Both tools check the source chain ID, positive
+integer height and 64-digit hexadecimal block hash before writing outputs.
 Use a USDC contract distinct from `currency`. A negative validator deposit, a
 non-list genesis or a malformed amount stops conversion before the snapshot
 is written. Plain fractional numbers in the active stream report are stored

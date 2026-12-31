@@ -317,6 +317,36 @@ def test_the_holders_cannot_take_more_than_the_dao_has(run):
         run([(A, "109611111", "0"), (B, "0", "1")])
 
 
+def test_cutover_accepts_a_snapshot_of_the_first_block(run):
+    document = snapshot([(A, "25", "0")])
+    document["source"]["height"] = 1
+    files = run([], raw=json.dumps(document))
+    assert read(files["report"])["source"] == document["source"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"chain_id": " "},
+        {"chain_id": None},
+        {"height": True},
+        {"height": 0},
+        {"height": 1.5},
+        {"block_hash": ""},
+        {"block_hash": "ab" * 31},
+        {"block_hash": "xy" * 32},
+    ],
+)
+def test_invalid_snapshot_origin_cannot_replace_a_reviewed_cutover(run, change):
+    files = run([(A, "25", "0")])
+    before = {name: path.read_bytes() for name, path in files.items()}
+    updated = snapshot([(B, "60", "0")])
+    updated["source"].update(change)
+    with pytest.raises(SystemExit, match="source"):
+        run([], raw=json.dumps(updated))
+    assert {name: path.read_bytes() for name, path in files.items()} == before
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

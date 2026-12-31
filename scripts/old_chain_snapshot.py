@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
-from cutover_allocations import SCHEMA, UNIT, text  # noqa: E402
+from cutover_allocations import SCHEMA, UNIT, snapshot_source, text  # noqa: E402
 from mainnet_allocations import SUPPLY, read_unique_json, unique_object  # noqa: E402
 
 PIECE = 1 << 20
@@ -115,6 +115,8 @@ class ExportReader:
                     raise ValueError(f"{self.path} has no list named genesis")
                 yield name, self.value()
                 continue
+            if name in {"number", "hash"}:
+                raise ValueError("the export height and hash cannot be lists")
             self.take("[")
             for _ in self.items("]"):
                 yield name, self.value()
@@ -210,23 +212,32 @@ def read_export(path: Path, usdc: str) -> OldState:
     return state
 
 
+def _next_header(response: dict[str, Any]) -> tuple[dict, str]:
+    if not isinstance(response, dict) or response.get("error") is not None:
+        raise ValueError("the RPC failed to return the next block")
+    try:
+        header = response["result"]["block"]["header"]
+        return header, header["last_block_id"]["hash"]
+    except (KeyError, TypeError) as error:
+        raise ValueError("the next block has no header or previous block ID") from error
+
+
 def prove_height(state: OldState, next_block: dict[str, Any]) -> dict[str, Any]:
     """The source of the snapshot, as the block after the export states it."""
     height, app_hash = state.head.get("number"), state.head.get("hash")
-    if type(height) is not int or height < 1 or not app_hash:
+    if type(height) is not int or height < 1 or not isinstance(app_hash, str) or not app_hash.strip():
         raise ValueError(
             "the export names no height or no hash. Use export_state.py of the old node"
         )
-    header = next_block["result"]["block"]["header"]
-    if header["height"] != str(height + 1):
+    header, block_hash = _next_header(next_block)
+    if header.get("height") != str(height + 1):
         raise ValueError(f"the export is of height {height}, so give block {height + 1}")
-    if header["app_hash"].lower() != app_hash.lower():
+    if not isinstance(header.get("app_hash"), str) or header["app_hash"].lower() != app_hash.lower():
         raise ValueError(f"the chain had another state after block {height} than this export")
-    return {
-        "chain_id": header["chain_id"],
-        "height": height,
-        "block_hash": header["last_block_id"]["hash"].lower(),
-    }
+    source = snapshot_source(
+        {"chain_id": header.get("chain_id"), "height": height, "block_hash": block_hash}
+    )
+    return source | {"block_hash": block_hash.lower()}
 
 
 def return_deposits(balances: dict[str, int], deposits: dict[str, int]) -> dict[str, int]:

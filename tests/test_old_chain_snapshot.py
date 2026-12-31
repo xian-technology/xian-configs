@@ -242,13 +242,34 @@ def test_the_size_of_the_pieces_read_does_not_matter(run, monkeypatch):
         ({"hash": None}, "names no height"),
         ({"number": 0}, "names no height"),
         ({"hash": ""}, "names no height"),
+        ({"number": [HEIGHT - 1, HEIGHT]}, "height"),
+        ({"hash": [APP_HASH]}, "hash"),
         ({"block": {"height": str(HEIGHT)}}, f"block {HEIGHT + 1}"),
         ({"block": {"app_hash": "00" * 32}}, "another state"),
+        ({"block": {"chain_id": ""}}, "chain_id"),
+        ({"block": {"last_block_id": {"hash": "cd"}}}, "block_hash"),
+        ({"block": {"last_block_id": None}}, "next block"),
+        ({"block": {"app_hash": None}}, "another state"),
+        ({"hash": True}, "names no height"),
     ],
 )
 def test_the_height_must_be_proven_by_the_next_block(run, change, message):
     with pytest.raises(SystemExit, match=message):
         run(**change)
+
+
+def test_block_two_proves_the_first_block(run):
+    snapshot, _ = run(number=1, block={"height": "2"})
+    assert snapshot["source"]["height"] == 1
+
+
+@pytest.mark.parametrize("change", [{"result": {}}, {"error": {"code": -1}}])
+def test_a_failed_rpc_call_cannot_prove_the_cutover_height(tmp_path, change):
+    state = old_chain_snapshot.read_export(write_export(tmp_path / "export.json"), "con_usdc")
+    response = json.loads(write_block(tmp_path / "block.json").read_text())
+    response.update(change)
+    with pytest.raises(ValueError, match="next block"):
+        old_chain_snapshot.prove_height(state, response)
 
 
 @pytest.mark.parametrize(

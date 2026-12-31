@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,18 @@ def _exact(value: Any, fields: set[str], what: str) -> dict[str, Any]:
     return value
 
 
+def snapshot_source(value: Any) -> dict[str, Any]:
+    source = _exact(value, {"chain_id", "height", "block_hash"}, "snapshot source")
+    chain, height, block_hash = source["chain_id"], source["height"], source["block_hash"]
+    if not isinstance(chain, str) or not chain.strip():
+        raise ValueError("snapshot source requires a nonempty chain_id")
+    if type(height) is not int or height < 1:
+        raise ValueError("snapshot source requires a positive integer height")
+    if not isinstance(block_hash, str) or not re.fullmatch("[0-9a-fA-F]{64}", block_hash):
+        raise ValueError("snapshot source requires a 64-digit hexadecimal block_hash")
+    return source
+
+
 def load_snapshot(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]]]:
     """The source and the balances by address, reconciled with the stated totals."""
     source, holders, _ = _snapshot_with_digest(path)
@@ -80,7 +93,7 @@ def _snapshot_with_digest(path: Path) -> tuple[dict[str, Any], dict[str, dict[st
     )
     if snapshot["schema"] != SCHEMA:
         raise ValueError(f"snapshot schema must be {SCHEMA}")
-    source = _exact(snapshot["source"], {"chain_id", "height", "block_hash"}, "snapshot source")
+    source = snapshot_source(snapshot["source"])
     if not isinstance(snapshot["balances"], list) or not snapshot["balances"]:
         raise ValueError("snapshot balances must be a non-empty list")
     holders: dict[str, dict[str, int]] = {}
