@@ -33,7 +33,7 @@
     "name": "con_dex_helper",
     "bundle": "xian-dex/contract-bundle.json",
     "version": "0.3.0",
-    "sha256": "5df99437489a8fa5f2791cfd9e252664eb85c720a8ebc86884fe268dc20fd77e"
+    "sha256": "69b7082deae263e4c8752190e2182049bf4be1e6db7107fee5009497fb710756"
   },
   {
     "name": "con_dao_power",
