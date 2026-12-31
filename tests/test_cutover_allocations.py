@@ -3,6 +3,7 @@
 All addresses and amounts here are invented.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -326,6 +327,7 @@ def test_the_holders_cannot_take_more_than_the_dao_has(run):
         ({"totals": {"XIAN": "5", "USDC": "1"}}, "USDC balances add up to 0, not 1"),
         ({"totals": {"XIAN": "5"}}, "totals"),
         ({"balances": []}, "balances"),
+        ({"balances": {A: "5"}}, "snapshot balances must be a non-empty list"),
         ({"balances": [{"address": A, "XIAN": "5"}]}, "entry"),
         ({"balances": [{"address": A, "XIAN": 5, "USDC": "0"}]}, "plain decimal"),
         ({"balances": [{"address": A, "XIAN": "5e0", "USDC": "0"}]}, "plain decimal"),
@@ -358,6 +360,24 @@ def test_adding_records_cannot_pay_the_same_holder_twice(run, tmp_path, register
     with pytest.raises(SystemExit, match="already contains"):
         run(rows, records=records, base_path=first, name="second")
     assert not (tmp_path / "second").exists()
+
+
+def test_report_hashes_the_exact_snapshot_that_paid_the_holders(run, tmp_path, monkeypatch):
+    first = json.dumps(snapshot([(A, "50", "0")]), indent=2) + "\n"
+    second = json.dumps(snapshot([(A, "60", "0")]))
+    read_json = cutover.read_unique_json
+
+    def replace_before_reading_records(path):
+        if path.name == "records.json":
+            (tmp_path / "snapshot.json").write_text(second)
+        return read_json(path)
+
+    monkeypatch.setattr(cutover, "read_unique_json", replace_before_reading_records)
+    files = run([], raw=first, records={})
+    assert (tmp_path / "snapshot.json").read_text() == second
+    assert load_allocation_balances(files["mainnet_allocations"])[A] == "50"
+    report = read(files["report"])
+    assert report["snapshot"]["sha256"] == hashlib.sha256(first.encode()).hexdigest()
 
 
 def test_a_base_with_another_supply_is_refused(run, tmp_path):

@@ -31,6 +31,7 @@ from mainnet_allocations import (  # noqa: E402
     allocation_balances,
     read_unique_json,
     require_supply,
+    unique_object,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
@@ -64,8 +65,18 @@ def _exact(value: Any, fields: set[str], what: str) -> dict[str, Any]:
 
 def load_snapshot(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]]]:
     """The source and the balances by address, reconciled with the stated totals."""
+    source, holders, _ = _snapshot_with_digest(path)
+    return source, holders
+
+
+def _snapshot_with_digest(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]], str]:
+    # Another operator may replace the snapshot while we read the remaining inputs.
+    raw = path.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
     snapshot = _exact(
-        read_unique_json(path), {"schema", "source", "totals", "balances"}, "snapshot fields:"
+        json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object),
+        {"schema", "source", "totals", "balances"},
+        "snapshot fields:",
     )
     if snapshot["schema"] != SCHEMA:
         raise ValueError(f"snapshot schema must be {SCHEMA}")
@@ -85,7 +96,7 @@ def load_snapshot(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]]
         total, stated = _total(holders, asset), units(totals[asset], f"total of {asset}")
         if total != stated:
             raise ValueError(f"{asset} balances add up to {text(total)}, not {text(stated)}")
-    return source, holders
+    return source, holders, digest
 
 
 def _total(holders: dict[str, dict[str, int]], asset: str) -> int:
@@ -277,7 +288,7 @@ def _bridge(address: str | None, wrapped: str | None) -> dict | None:
 
 
 def _run(args: argparse.Namespace) -> dict:
-    source, holders = load_snapshot(args.snapshot)
+    source, holders, digest = _snapshot_with_digest(args.snapshot)
     records = read_unique_json(args.records) if args.records else {}
     contracts = {
         contract["name"]: contract.get("constructor_args")
@@ -289,7 +300,7 @@ def _run(args: argparse.Namespace) -> dict:
         "bridge": _bridge(args.bridge_address, args.wrapped_supply),
         "transition_chi": args.transition_chi,
         "chi_per_xian": contracts["chi_cost"]["initial_rate"],
-        "sha256": hashlib.sha256(args.snapshot.read_bytes()).hexdigest(),
+        "sha256": digest,
     }
     shares = load_shares(args.base, records)
     return convert(source, holders, shares, records, options)

@@ -249,8 +249,9 @@ The second tool writes four files:
 - `mainnet_account_registry.json` has the policy, your key records and the list.
 - `usdc_balances.json` lists the USDC balances. No USDC contract is part of genesis,
   so nothing pays them yet.
-- `report.json` has the sums and everything that was not carried over: contract
-  names, invalid keys and addresses in uppercase. That XIAN stays with `dao`.
+- `report.json` gives the SHA-256 of the exact snapshot bytes used for payment,
+  the sums and everything that was not carried over. XIAN from contract names,
+  invalid keys and addresses in uppercase stays with `dao`.
 
 | Old balance | On the new network |
 |---|---|
