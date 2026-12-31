@@ -57,9 +57,13 @@ def end_of(auction: dict):
     return end
 
 
-def has_ended(auction: dict):
-    end = end_of(auction)
-    return end is not None and now >= end
+def holds(key: str):
+    return con_nameservice.owner_of(name=key) == ctx.this
+
+
+def has_ended(key: str, end):
+    # A halt can outlast the lease before the start or bid clock even begins.
+    return (end is not None and now >= end) or not holds(key)
 
 
 # At least a twentieth more than the bid before, rounded up.
@@ -72,10 +76,6 @@ def minimum_bid(auction: dict):
 def pay_back(auction: dict):
     if auction["bidder"] is not None:
         currency.transfer(amount=auction["amount"], to=auction["bidder"])
-
-
-def holds(key: str):
-    return con_nameservice.owner_of(name=key) == ctx.this
 
 
 # If the name expired before anybody finished the auction, only the money goes back.
@@ -126,7 +126,7 @@ def bid(name: str, amount: int):
     key = name.lower()
     auction = require_auction(key)
     assert ctx.caller != auction["seller"], "You cannot bid for your own name."
-    assert not has_ended(auction), "This auction has ended."
+    assert not has_ended(key, end_of(auction)), "This auction has ended."
     lowest = minimum_bid(auction)
     assert amount >= lowest, f"Bid at least {lowest} XIAN."
     currency.transfer_from(amount=amount, to=ctx.this, main_account=ctx.caller)
@@ -143,7 +143,7 @@ def settle(name: str):
     """Hand over the name and the money after the end. Everybody can do it."""
     key = name.lower()
     auction = require_auction(key)
-    assert has_ended(auction), "This auction is still running."
+    assert has_ended(key, end_of(auction)), "This auction is still running."
     if auction["bidder"] is None or not holds(key):
         end_unsold(key, auction)
         return
@@ -171,15 +171,17 @@ def cancel(name: str):
 @export
 def get_auction(name: str):
     """The running or unfinished auction of a name, or None."""
-    auction = auctions[name.lower()]
+    key = name.lower()
+    auction = auctions[key]
     if auction is None:
         return None
+    end = end_of(auction)
     return {
         "seller": auction["seller"],
         "price": auction["price"],
         "bidder": auction["bidder"],
         "amount": auction["amount"],
         "minimum_bid": minimum_bid(auction),
-        "ends_at": end_of(auction),
-        "ended": has_ended(auction),
+        "ends_at": end,
+        "ended": has_ended(key, end),
     }

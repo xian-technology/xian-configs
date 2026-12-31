@@ -9,7 +9,7 @@
     "name": "con_name_auctions",
     "bundle": "xian-names/contract-bundle.json",
     "version": "0.8.0",
-    "sha256": "12d4959241ef3e32331f3fe2ce482ef082171f225ee73bcf5e5f320737d33c24"
+    "sha256": "23e621346366d2707a6deba35c03031281fd2229772fcfadee9593c2a0af2a05"
   },
   {
     "name": "con_name_offers",
