@@ -87,6 +87,13 @@ def test_the_filled_draft_passes_the_final_checks(contracts, people, records, mo
     assert {state[f"con_dao_power.units:seat-con_foundation:{name}"] for name in MEMBERS} == {1}
 
 
+def test_one_operator_can_rehearse_the_launch(contracts, people, records):
+    launch_people.fill(contracts, people | {"operators": people["operators"][:1]}, records)
+    arguments, _ = _arguments(contracts)
+    assert arguments["validators"]["genesis_nodes"] == OPERATORS[:1]
+    assert arguments["currency"]["initial_balances"]["validators"] == "500000"
+
+
 def test_a_reward_account_can_differ_from_the_operator(contracts, people, records):
     [first, *others] = people["operators"]
     changed = people | {"operators": [first | {"reward_account": MEMBERS[0]}, *others]}
@@ -125,10 +132,14 @@ def test_votes_of_governance_need_four_of_five(contracts, people, records):
             lambda p: p.update(foundation_members=[*MEMBERS[:2], MEMBERS[0]]),
             "three foundation members",
         ),
+        (lambda p: p.update(foundation_members=dict.fromkeys(MEMBERS)), "three foundation members"),
+        (lambda p: p.update(foundation_members=[*MEMBERS[:2], []]), "three foundation members"),
         (lambda p: p["foundation_members"].__setitem__(2, "ee" * 32), "no key record"),
         (lambda p: p["foundation_members"].__setitem__(2, "con_foundation"), "no key record"),
         (lambda p: p["operators"][4].update(account="ee" * 32), "no key record"),
         (lambda p: p["operators"][4].update(account="con_foundation"), "no key record"),
+        (lambda p: p["operators"][2].update(account=[]), "operator 3 .*account"),
+        (lambda p: p["operators"][2].update(reward_account={}), "no key record"),
         (lambda p: p["operators"][4].update(reward_account="ee" * 32), "no key record"),
         (lambda p: p.update(dex_owner="ee" * 32), "no key record"),
         (lambda p: p.pop("dex_owner"), "fields"),
@@ -136,6 +147,16 @@ def test_votes_of_governance_need_four_of_five(contracts, people, records):
         # A typo in the optional field would send the rewards to the operator.
         (lambda p: p["operators"][4].update(reward_acount=MEMBERS[0]), "operator 5 .*fields"),
         (lambda p: p["operators"][4].pop("consensus_key"), "operator 5 .*fields"),
+        (lambda p: p["operators"][0].update(consensus_key="ab" * 32), "operator 1 .*ML-DSA-65"),
+        (lambda p: p["operators"][0].update(consensus_key="AB" * 1952), "operator 1 .*ML-DSA-65"),
+        (lambda p: p["operators"][0].update(consensus_key="zz" * 1952), "operator 1 .*ML-DSA-65"),
+        (lambda p: p["operators"][0].update(consensus_key=None), "operator 1 .*ML-DSA-65"),
+        (
+            lambda p: p["operators"][2].update(consensus_key=p["operators"][0]["consensus_key"]),
+            "consensus key.*twice",
+        ),
+        (lambda p: p["operators"].__setitem__(0, None), "operator 1 .*fields"),
+        (lambda p: p.update(operators=None), "1 to 5 operators"),
         (lambda p: p.update(operators=OPERATORS), "operator 1 .*fields"),
     ],
 )
@@ -148,6 +169,11 @@ def test_incomplete_people_are_refused_before_anything_is_written(
     with pytest.raises(ValueError, match=message):
         launch_people.fill(contracts, changed, records)
     assert before == {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+
+
+def test_record_input_is_an_account_mapping(contracts, people, records):
+    with pytest.raises(ValueError, match="records"):
+        launch_people.fill(contracts, people, list(records))
 
 
 def test_the_command_writes_the_two_files(contracts, people, records, tmp_path, capsys):

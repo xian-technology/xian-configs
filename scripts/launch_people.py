@@ -10,6 +10,7 @@ cutover_allocations.py.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 FIELDS = {"operators", "foundation_members", "nameservice_manager", "dex_owner"}
 POWER = 10
 POLICY = {"version": 2, "transition_chi": 4096}
+CONSENSUS_KEY = re.compile(r"[0-9a-f]{3904}")
 
 
 def _exact(value: Any, fields: set[str], what: str) -> None:
@@ -38,29 +40,54 @@ def _exact(value: Any, fields: set[str], what: str) -> None:
 
 
 def _check_operator(operator: Any, what: str) -> None:
-    optional = {"reward_account"} if "reward_account" in operator else set()
-    _exact(operator, {"account", "consensus_key"} | optional, what)
+    fields = {"account", "consensus_key"}
+    if isinstance(operator, dict) and "reward_account" in operator:
+        fields.add("reward_account")
+    _exact(operator, fields, what)
+    if not isinstance(operator["account"], str):
+        raise ValueError(f"{what} needs an account")
+    key = operator["consensus_key"]
+    if not isinstance(key, str) or not CONSENSUS_KEY.fullmatch(key):
+        raise ValueError(f"{what} needs an ML-DSA-65 public consensus key in lowercase hex")
+
+
+def _operator_accounts(entries: Any) -> list[str]:
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_BONUSES:
+        raise ValueError(f"the draft needs 1 to {MAX_BONUSES} operators")
+    for number, operator in enumerate(entries, 1):
+        _check_operator(operator, f"operator {number}")
+    operators = [operator["account"] for operator in entries]
+    if len(set(operators)) != len(operators):
+        raise ValueError("an operator is named twice")
+    if len({operator["consensus_key"] for operator in entries}) != len(operators):
+        raise ValueError("a consensus key is listed twice")
+    return operators
+
+
+def _check_members(members: Any) -> None:
+    if (
+        not isinstance(members, list)
+        or len(members) != 3
+        or not all(isinstance(member, str) for member in members)
+        or len(set(members)) != 3
+    ):
+        raise ValueError("the draft needs three foundation members")
 
 
 def _check(people: dict[str, Any], records: dict[str, Any]) -> None:
     _exact(people, FIELDS, "the people")
-    for number, operator in enumerate(people["operators"], 1):
-        _check_operator(operator, f"operator {number}")
-    operators = [operator["account"] for operator in people["operators"]]
-    if not 1 <= len(operators) <= MAX_BONUSES:
-        raise ValueError(f"the draft needs 1 to {MAX_BONUSES} operators")
-    if len(set(operators)) != len(operators):
-        raise ValueError("an operator is named twice")
+    if not isinstance(records, dict):
+        raise ValueError("the records must be an object keyed by account")
+    operators = _operator_accounts(people["operators"])
     members = people["foundation_members"]
-    if len(members) != 3 or len(set(members)) != 3:
-        raise ValueError("the draft needs three foundation members")
+    _check_members(members)
     rewarded = [_reward_account(operator) for operator in people["operators"]]
     roles = [people["nameservice_manager"], people["dex_owner"]]
     # The foundation may manage a product or receive rewards. It cannot
     # sign for a validator or vote in place of one of its own members.
     other_accounts = [account for account in rewarded + roles if account != FOUNDATION]
     for account in [*operators, *members, *other_accounts]:
-        if account not in records:
+        if not isinstance(account, str) or account not in records:
             raise ValueError(f"there is no key record of {account}")
 
 

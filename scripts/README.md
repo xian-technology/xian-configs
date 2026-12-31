@@ -22,7 +22,10 @@ Helpers that generate and validate the committed network assets.
 - `launch_people.py` puts the operators with their bonus stakes, the three foundation
   members, the two managers and all public key records into the mainnet draft. Run
   it before `cutover_allocations.py`. It refuses allocations marked as already
-  paid by a cutover. To change the roster afterwards, start with the original
+  paid by a cutover. Each operator needs a distinct ML-DSA-65 public consensus
+  key in lowercase hex. Use the public output of `xian keys validator generate
+  --validator-key-type ml_dsa_65 --out-dir <private-directory>`. Keep the seed
+  file private. To change the roster afterwards, start with the original
   shares and repeat the cutover. For a rehearsal, run it with throwaway
   accounts in a copy of this repository.
 - `old_chain_snapshot.py` turns the exported state of an old node into a balance snapshot. It
