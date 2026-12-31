@@ -162,6 +162,12 @@ def test_the_report_names_what_somebody_has_to_decide(run):
     assert report["approvals_not_carried"] == {"XIAN": 1, "USDC": 1}
 
 
+def test_unwrapped_fractional_stream_values_are_reported_exactly(run):
+    _, report = run(STATE | {"currency.streams:dao:rate": 0.1, "currency.streams:dao:claimed": 0.25})
+    [stream] = report["active_streams"]
+    assert (stream["rate"], stream["claimed"]) == ("0.1", "0.25")
+
+
 def test_the_supply_is_compared_with_the_new_one(run):
     _, report = run()
     assert report["supply"] == {
@@ -251,6 +257,10 @@ def test_the_height_must_be_proven_by_the_next_block(run, change, message):
         ({"currency.balances:" + ALICE: fixed("0." + "0" * 30 + "1")}, "30 places"),
         ({"currency.balances:" + ALICE: "12"}, "is no amount"),
         ({"currency.balances:" + ALICE: True}, "is no amount"),
+        ({"currency.balances:" + ALICE: fixed(True)}, "is no amount"),
+        ({"currency.balances:" + ALICE: fixed(None)}, "is no amount"),
+        ({"masternodes.holdings:" + BOB: {"__big_int__": False}}, "is no amount"),
+        ({"con_usdc.balances:" + ALICE: fixed([0, [1], 0])}, "is no amount"),
         ({"currency.balances:" + ALICE: fixed("NaN")}, "is no amount"),
         ({"currency.balances:" + ALICE: fixed("ten")}, "is no amount"),
         ({"currency.balances:a:b:c": 1}, "a:b:c"),
@@ -275,6 +285,7 @@ def test_damaged_files_are_refused(run, tmp_path):
         (export.replace('"number":', '"hash":'), "twice"),
         (export[1:], "is no export"),
         (json.dumps(head | {"genesis": entries}), "not sorted"),
+        (json.dumps(head | {"genesis": entries[0]}), "list named genesis"),
         (json.dumps(head | {"genesis": [[1]]}), "key and a value"),
         (json.dumps(head | {"genesis": [{"key": "a.b"}]}), "key and a value"),
     ]

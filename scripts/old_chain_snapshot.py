@@ -111,6 +111,8 @@ class ExportReader:
             seen.add(name)
             self.take(":")
             if self.next() != "[":
+                if name == "genesis":
+                    raise ValueError(f"{self.path} has no list named genesis")
                 yield name, self.value()
                 continue
             self.take("[")
@@ -164,10 +166,14 @@ class OldState:
 def amount(key: str, value: Any) -> int:
     """The exact number of units behind any spelling of the old encoder."""
     if isinstance(value, dict) and len(value) == 1:
-        try:
-            value = Decimal(value.get("__fixed__", value.get("__big_int__", "NaN")))
-        except InvalidOperation as error:
-            raise ValueError(f"{key} is no amount: {value!r}") from error
+        value = value.get("__fixed__", value.get("__big_int__"))
+        # Decimal also accepts booleans and lists of digits. Only convert
+        # text and give all other wrapped values the same checks as raw ones.
+        if isinstance(value, str):
+            try:
+                value = Decimal(value)
+            except InvalidOperation as error:
+                raise ValueError(f"{key} is no amount: {value!r}") from error
     if type(value) not in (int, Decimal) or not Decimal(value).is_finite():
         raise ValueError(f"{key} is no amount: {value!r}")
     numerator, denominator = value.as_integer_ratio()
@@ -338,7 +344,8 @@ def main(argv: list[str] | None = None) -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():
         path = args.output_dir / f"{name}.json"
-        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        # Stream fields can contain plain fractional numbers read as Decimal.
+        path.write_text(json.dumps(document, indent=2, default=str) + "\n", encoding="utf-8")
     report = documents["snapshot_report"]
     print(json.dumps({key: report[key] for key in ("source", "export", "supply")}, indent=2))
     return 0
