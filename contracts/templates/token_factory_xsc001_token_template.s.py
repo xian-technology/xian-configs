@@ -22,8 +22,8 @@ ApproveEvent = LogEvent(
 
 
 def require_account(account: str):
-    assert isinstance(account, str) and account, "Account must be non-empty."
-    key = account.strip()
+    key = account.strip() if isinstance(account, str) else ""
+    assert key != "", "Account must be non-empty."
     # Only hex-shaped keys need canonical spelling. Other names stay unchanged.
     assert (
         account == key.lower() or len(key) != 64 or key.strip("0123456789abcdefABCDEF")

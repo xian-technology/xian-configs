@@ -201,14 +201,15 @@ def test_factory_token_operator_changes_the_display_metadata_currency_allows(
     assert client.get_var("con_token", "metadata", [key]) == "x"
 
 
-def test_token_rejects_empty_transfer_recipients_without_spending(factory):
+@pytest.mark.parametrize("recipient", ["", " \t "])
+def test_token_rejects_empty_transfer_recipients_without_spending(factory, recipient):
     token = create_token(factory)
     token.approve(amount=2, to="spender", signer="alice")
 
     with pytest.raises(AssertionError, match="non-empty"):
-        token.transfer(amount=1, to="", signer="alice")
+        token.transfer(amount=1, to=recipient, signer="alice")
     with pytest.raises(AssertionError, match="non-empty"):
-        token.transfer_from(amount=1, to="", main_account="alice", signer="spender")
+        token.transfer_from(amount=1, to=recipient, main_account="alice", signer="spender")
 
     assert token.balance_of(address="alice") == 10
     token.transfer_from(amount=2, to="bob", main_account="alice", signer="spender")

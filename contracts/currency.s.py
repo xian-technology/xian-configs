@@ -25,14 +25,14 @@ ApproveEvent = LogEvent(
 
 @export
 def validate_account(account: str):
-    assert isinstance(account, str) and account != "", "Account must be non-empty."
+    key = account.strip() if isinstance(account, str) else ""
+    assert key != "", "Account must be non-empty."
     assert ":" not in account and "." not in account, (
         "Account contains a reserved storage separator."
     )
     assert len(account.encode("utf-8")) <= 511 - len("currency.balances:"), (
         "Account exceeds the storage key limit."
     )
-    key = account.strip()
     if len(key) == 64 and account != key.lower():
         for character in key:
             if character not in "0123456789abcdefABCDEF":

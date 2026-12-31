@@ -68,8 +68,18 @@ def test_transfer_from_rejects_noncanonical_hex_without_spending_approval(
     assert token.balance_of(address="founder") == Decimal("11111111.1")
 
 
+def test_blank_recipient_cannot_consume_a_delegated_payment(client):
+    client.submit(SOURCE, name="currency", constructor_args=FOUNDER_ARGS)
+    token = client.get_contract_proxy("currency")
+    token.approve(amount=2, to="spender", signer="founder")
+    with pytest.raises(AssertionError, match="non-empty"):
+        token.transfer_from(amount=1, to=" \t ", main_account="founder", signer="spender")
+    assert token.approvals["founder", "spender"] == 2
+    assert token.balance_of(address="founder") == Decimal("11111111.1")
+
+
 @pytest.mark.parametrize(
-    "recipient", ["", *BAD_KEYS, "invalid:key", "invalid.key", "é" * 247]
+    "recipient", ["", " \t ", *BAD_KEYS, "invalid:key", "invalid.key", "é" * 247]
 )
 def test_genesis_checks_every_recipient(client, recipient):
     with pytest.raises(
