@@ -27,9 +27,11 @@ from mainnet_allocations import (  # noqa: E402
     ACCOUNT_KEY,
     ACCOUNT_NAME,
     AMOUNT_TEXT,
+    CUTOVER_NOTE,
     MANGLED_KEY_LENGTH,
     allocation_balances,
     read_unique_json,
+    require_before_cutover,
     require_supply,
     unique_object,
 )
@@ -39,8 +41,6 @@ SCHEMA = "xian.balance_snapshot.v1"
 ASSETS = ("XIAN", "USDC")
 UNIT = 10**30  # the VM keeps 30 fractional digits
 DAO = "dao"
-# Keep this existing marker stable so earlier runs are recognized too.
-CUTOVER_NOTE = "built by scripts/cutover_allocations.py. They come out of the share of the DAO."
 # Entries whose balance is not carried over, by the reason.
 LEFT = ("uppercase", "invalid_key", "contract_name")
 
@@ -135,13 +135,7 @@ def load_shares(path: Path, records: dict) -> dict[str, int]:
     document = read_unique_json(path)
     shares = allocation_balances(document, path)
     require_supply(shares)
-    # A registered holder may have a separate founding share. The address
-    # alone cannot tell us whether this document has paid the holder too.
-    notes = document.get("notes")
-    if isinstance(notes, list) and any(
-        isinstance(note, str) and note.endswith(CUTOVER_NOTE) for note in notes
-    ):
-        raise ValueError(f"{path} already contains the result of a cutover")
+    require_before_cutover(document, path)
     if holders := sorted(filter(ACCOUNT_KEY.fullmatch, shares.keys() - records.keys())):
         raise ValueError(f"{path} already contains a holder: {holders[0]}")
     return {name: units(amount, name) for name, amount in shares.items()}

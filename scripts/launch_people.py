@@ -23,6 +23,7 @@ from mainnet_allocations import (  # noqa: E402
     MAX_BONUSES,
     SUPPLY,
     read_unique_json,
+    require_before_cutover,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
@@ -55,8 +56,11 @@ def _check(people: dict[str, Any], records: dict[str, Any]) -> None:
         raise ValueError("the draft needs three foundation members")
     rewarded = [_reward_account(operator) for operator in people["operators"]]
     roles = [people["nameservice_manager"], people["dex_owner"]]
-    for account in [*operators, *members, *rewarded, *roles]:
-        if account not in records and account != FOUNDATION:
+    # The foundation may manage a product or receive rewards. It cannot
+    # sign for a validator or vote in place of one of its own members.
+    other_accounts = [account for account in rewarded + roles if account != FOUNDATION]
+    for account in [*operators, *members, *other_accounts]:
+        if account not in records:
             raise ValueError(f"there is no key record of {account}")
 
 
@@ -101,6 +105,7 @@ def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -
     }
     allocation_path = contracts_dir / "mainnet_allocations.json"
     allocation = read_unique_json(allocation_path)
+    require_before_cutover(allocation, allocation_path)
     allocation["currency"]["balances"] = balances
     bundle_path = contracts_dir / "contracts_mainnet.json"
     bundle = read_unique_json(bundle_path)

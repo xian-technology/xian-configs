@@ -126,7 +126,9 @@ def test_votes_of_governance_need_four_of_five(contracts, people, records):
             "three foundation members",
         ),
         (lambda p: p["foundation_members"].__setitem__(2, "ee" * 32), "no key record"),
+        (lambda p: p["foundation_members"].__setitem__(2, "con_foundation"), "no key record"),
         (lambda p: p["operators"][4].update(account="ee" * 32), "no key record"),
+        (lambda p: p["operators"][4].update(account="con_foundation"), "no key record"),
         (lambda p: p["operators"][4].update(reward_account="ee" * 32), "no key record"),
         (lambda p: p.update(dex_owner="ee" * 32), "no key record"),
         (lambda p: p.pop("dex_owner"), "fields"),
@@ -157,6 +159,36 @@ def test_the_command_writes_the_two_files(contracts, people, records, tmp_path, 
     _, bundle = _arguments(contracts)
     assert set(bundle["account_registry"]["records"]) == {*OPERATORS, *MEMBERS}
     assert "5 operators" in capsys.readouterr().out
+
+
+def test_refilling_the_draft_cannot_erase_cutover_balances(contracts, people, records, tmp_path):
+    import cutover_allocations
+    from nacl.signing import SigningKey
+
+    launch_people.fill(contracts, people, records)
+    holder = bytes(SigningKey(bytes(32)).verify_key).hex()
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "schema": "xian.balance_snapshot.v1",
+                "source": {"chain_id": "old", "height": 1, "block_hash": "ab" * 32},
+                "totals": {"XIAN": "50", "USDC": "0"},
+                "balances": [{"address": holder, "XIAN": "50", "USDC": "0"}],
+            }
+        )
+    )
+    allocation = contracts / "mainnet_allocations.json"
+    out = tmp_path / "cutover"
+    cutover_allocations.main(
+        ["--snapshot", str(snapshot), "--base", str(allocation), "--output-dir", str(out)]
+    )
+    shutil.copyfile(out / allocation.name, allocation)
+    assert json.loads(allocation.read_text())["currency"]["balances"][holder] == "50"
+    before = {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+    with pytest.raises(ValueError, match="cutover"):
+        launch_people.fill(contracts, people, records)
+    assert before == {path.name: path.read_bytes() for path in contracts.glob("*.json")}
 
 
 def test_the_command_names_a_file_that_is_not_json(contracts, records, tmp_path):

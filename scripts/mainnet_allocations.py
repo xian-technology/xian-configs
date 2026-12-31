@@ -35,6 +35,18 @@ FOUNDATION_BALANCE = 1_000_000
 # The stake that each of the first validators gets from the treasury.
 BONUS = 500_000
 MAX_BONUSES = 5
+# Keep the marker stable so both launch scripts recognize earlier cutovers.
+CUTOVER_NOTE = "built by scripts/cutover_allocations.py. They come out of the share of the DAO."
+
+
+def require_before_cutover(document: dict[str, Any], path: Path) -> None:
+    # A registered holder may have a separate founding share. The address
+    # alone cannot tell us whether this document has paid the holder too.
+    notes = document.get("notes")
+    if isinstance(notes, list) and any(
+        isinstance(note, str) and note.endswith(CUTOVER_NOTE) for note in notes
+    ):
+        raise ValueError(f"{path} already contains the result of a cutover")
 
 
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

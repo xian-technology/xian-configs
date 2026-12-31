@@ -21,8 +21,10 @@ Helpers that generate and validate the committed network assets.
   `contracts/mainnet_account_registry.json` exists, it goes into the bundle too.
 - `launch_people.py` puts the operators with their bonus stakes, the three foundation
   members, the two managers and all public key records into the mainnet draft. Run
-  it before `cutover_allocations.py`. For a rehearsal, run it with throwaway accounts
-  in a copy of this repository.
+  it before `cutover_allocations.py`. It refuses allocations marked as already
+  paid by a cutover. To change the roster afterwards, start with the original
+  shares and repeat the cutover. For a rehearsal, run it with throwaway
+  accounts in a copy of this repository.
 - `old_chain_snapshot.py` turns the exported state of an old node into a balance snapshot. It
   reads the file piece by piece, credits the deposits of the old validators to
   their owners and reports what somebody has to decide.
