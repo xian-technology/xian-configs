@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
+from launch_files import publish_documents  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     allocation_total,
     load_allocation_balances,
@@ -66,10 +67,7 @@ def main() -> int:
         print("contracts_mainnet.json matches mainnet_allocations.json")
         return 0
 
-    BUNDLE_PATH.write_text(
-        json.dumps(expected, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    publish_documents(BUNDLE_PATH.parent, {BUNDLE_PATH.stem: expected})
     print(f"updated {BUNDLE_PATH.relative_to(REPO_ROOT)}")
     return 0
 

@@ -24,6 +24,7 @@ from typing import Any
 from nacl.bindings import crypto_core_ed25519_is_valid_point
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
+from launch_files import publish_documents  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     ACCOUNT_KEY,
     ACCOUNT_NAME,
@@ -341,10 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         documents = _run(args)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    for name, document in documents.items():
-        path = args.output_dir / f"{name}.json"
-        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    publish_documents(args.output_dir, documents)
     report = documents["report"]
     print(json.dumps({k: report[k] for k in ("rule", "ignored", "top_up", "supply")}, indent=2))
     return 0

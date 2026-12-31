@@ -27,6 +27,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
 from cutover_allocations import SCHEMA, UNIT, snapshot_source, text  # noqa: E402
+from launch_files import publish_documents  # noqa: E402
 from mainnet_allocations import SUPPLY, read_unique_json, unique_object  # noqa: E402
 
 PIECE = 1 << 20
@@ -352,11 +353,8 @@ def main(argv: list[str] | None = None) -> int:
         documents = _run(args)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    for name, document in documents.items():
-        path = args.output_dir / f"{name}.json"
-        # Stream fields can contain plain fractional numbers read as Decimal.
-        path.write_text(json.dumps(document, indent=2, default=str) + "\n", encoding="utf-8")
+    # Stream fields can contain plain fractional numbers read as Decimal.
+    publish_documents(args.output_dir, documents, default=str)
     report = documents["snapshot_report"]
     print(json.dumps({key: report[key] for key in ("source", "export", "supply")}, indent=2))
     return 0

@@ -10,12 +10,12 @@ cutover_allocations.py.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
+from launch_files import publish_documents  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     BONUS,
     FOUNDATION,
@@ -117,8 +117,7 @@ def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -
         "policy": POLICY,
         "records": dict(sorted(records.items())),
     }
-    for path, document in ((allocation_path, allocation), (bundle_path, bundle)):
-        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    publish_documents(contracts_dir, {allocation_path.stem: allocation, bundle_path.stem: bundle})
     return balances
 
 

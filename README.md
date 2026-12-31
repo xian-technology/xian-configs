@@ -76,6 +76,10 @@ read the `local` manifest.
 Validate after each change. Once a network's genesis is final, its copies stay as
 they are.
 
+The [launch scripts](scripts/README.md#writing-launch-files) stage a complete
+set of files before updating an existing draft. Wait for the command to finish
+before reviewing or distributing the outputs.
+
 ## Principles
 
 - **Network first.** This repo describes networks and committed chain assets, not

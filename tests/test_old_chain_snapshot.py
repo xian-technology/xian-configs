@@ -237,6 +237,19 @@ def test_empty_export_pin_cannot_replace_the_reviewed_snapshot(run, tmp_path):
     assert {path: path.read_bytes() for path in files} == before
 
 
+def test_report_conflict_cannot_replace_the_previous_snapshot(run, tmp_path):
+    run()
+    report = tmp_path / "out" / "snapshot_report.json"
+    report.rename(report.with_suffix(".approved"))
+    report.mkdir()
+    snapshot = tmp_path / "out" / "snapshot.json"
+    before = snapshot.read_bytes()
+    with pytest.raises(OSError):
+        run(STATE | {"currency.balances:" + ALICE: 100})
+    assert snapshot.read_bytes() == before
+    assert report.is_dir()
+
+
 def test_the_size_of_the_pieces_read_does_not_matter(run, monkeypatch):
     expected = run()
     # Every place of the file is the end of a piece once, also inside of a number.

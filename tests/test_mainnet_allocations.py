@@ -188,6 +188,18 @@ def test_extra_asset_balances_cannot_be_silently_discarded(tmp_path, inside_curr
         sync.load_allocation_balances(path)
 
 
+def test_failed_bundle_sync_keeps_the_reviewed_contracts(tmp_path, monkeypatch, file_limit):
+    path = tmp_path / "contracts_mainnet.json"
+    original = sync.BUNDLE_PATH.read_bytes()
+    path.write_bytes(original)
+    monkeypatch.setattr(sync, "BUNDLE_PATH", path)
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(sync.sys, "argv", ["sync-mainnet-allocations.py"])
+    with file_limit(4096), pytest.raises(OSError):
+        sync.main()
+    assert path.read_bytes() == original
+
+
 def test_sync_refuses_duplicate_custody_keys_without_rewriting(tmp_path, monkeypatch):
     path = tmp_path / "contracts_mainnet.json"
     original = '{"contracts":[{"name":"currency"}],"account_registry":{"records":{' + (

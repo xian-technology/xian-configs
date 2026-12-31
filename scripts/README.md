@@ -31,6 +31,21 @@ Helpers that generate and validate the committed network assets.
 - `cutover_allocations.py` turns a [balance snapshot](../contracts/README.md#balances-of-the-old-network)
   of the old network into the allocation, the list of addresses that may upgrade and a report.
 
+## Writing launch files
+
+`launch_people.py`, `old_chain_snapshot.py`, `cutover_allocations.py` and
+`sync-mainnet-allocations.py` write each set of JSON documents in a private
+`.xian-launch-write` directory under the destination. Use regular output
+files. The scripts keep links to prior versions, or copies where hard links
+are unavailable, and restore them if publication fails or you interrupt
+it with Ctrl+C.
+
+Wait for the writer to finish before reading the set. Each rename is atomic,
+but a power loss can interrupt the sequence. If the staging directory remains,
+check for another writer first. After a crash, preserve the directory and
+its `.previous` files, compare the outputs to the last reviewed copies, and
+regenerate the entire set in a clean location before using it.
+
 ## Notes
 
 - Scripts here validate committed assets. They should not grow into a second runtime.

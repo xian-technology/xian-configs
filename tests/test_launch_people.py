@@ -191,6 +191,16 @@ def test_refilling_the_draft_cannot_erase_cutover_balances(contracts, people, re
     assert before == {path.name: path.read_bytes() for path in contracts.glob("*.json")}
 
 
+def test_storage_failure_leaves_both_launch_files_intact(contracts, people, records, file_limit):
+    paths = [contracts / name for name in ("mainnet_allocations.json", "contracts_mainnet.json")]
+    before = [path.read_bytes() for path in paths]
+    with file_limit(4096), pytest.raises(OSError):
+        launch_people.fill(contracts, people, records)
+    assert [path.read_bytes() for path in paths] == before
+    launch_people.fill(contracts, people, records)
+    assert _arguments(contracts)[0]["validators"]["genesis_nodes"] == OPERATORS
+
+
 def test_the_command_names_a_file_that_is_not_json(contracts, records, tmp_path):
     (tmp_path / "people").write_text("{")
     (tmp_path / "records").write_text(json.dumps(records))

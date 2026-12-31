@@ -317,6 +317,78 @@ def test_the_holders_cannot_take_more_than_the_dao_has(run):
         run([(A, "109611111", "0"), (B, "0", "1")])
 
 
+def test_output_conflict_keeps_previous_cutover_and_unrelated_files(run):
+    files = run([(A, "25", "0")])
+    report = files.pop("report")
+    report.rename(report.with_suffix(".approved"))
+    report.mkdir()
+    note = report / "note"
+    note.write_text("keep this")
+    before = {path: path.read_bytes() for path in files.values()}
+    with pytest.raises(OSError):
+        run([(B, "30", "1")])
+    assert {path: path.read_bytes() for path in files.values()} == before
+    assert note.read_text() == "keep this"
+
+
+def test_nested_cutover_directory_allows_a_second_review(run):
+    files = run([(A, "20", "0")], name="reviews/new")
+    allocation = files["mainnet_allocations"]
+    allocation.chmod(0o600)
+    rerun = run([(B, "30", "1")], name="reviews/new")
+    assert load_allocation_balances(rerun["mainnet_allocations"])[B] == "30"
+    if os.name != "nt":
+        assert allocation.stat().st_mode & 0o777 == 0o600
+
+
+def test_repeated_cutover_on_a_volume_without_hard_links(run, monkeypatch):
+    def unsupported(*_):
+        raise OSError("no hard links")
+
+    run([(A, "20", "0")])
+    monkeypatch.setattr(Path, "hardlink_to", unsupported)
+    updated = run([(B, "30", "1")])
+    assert read(updated["usdc_balances"])["balances"] == {B: "1"}
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("after_rename", [True, False])
+def test_interrupted_publication_restores_the_whole_cutover(
+    run, tmp_path, monkeypatch, existing, after_rename
+):
+    directory = tmp_path / "out"
+    if existing:
+        run([(A, "25", "0")])
+    before = {path: path.read_bytes() for path in directory.glob("*.json")}
+    replace = Path.replace
+
+    def interrupt(source, target):
+        if source.name == "usdc_balances.json":
+            if after_rename:
+                replace(source, target)
+            raise KeyboardInterrupt
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            run([(B, "30", "1")])
+    assert {path: path.read_bytes() for path in directory.iterdir()} == before
+    updated = run([(B, "30", "1")])
+    assert read(updated["usdc_balances"])["balances"] == {B: "1"}
+
+
+def test_unfinished_launch_work_is_preserved(run, tmp_path):
+    staging = tmp_path / "out" / ".xian-launch-write"
+    staging.mkdir(parents=True)
+    prior = staging / "report.previous"
+    prior.write_text("reviewed")
+    with pytest.raises(FileExistsError):
+        run([(A, "30", "0")])
+    assert list(staging.parent.iterdir()) == [staging]
+    assert prior.read_text() == "reviewed"
+
+
 def test_cutover_accepts_a_snapshot_of_the_first_block(run):
     document = snapshot([(A, "25", "0")])
     document["source"]["height"] = 1
