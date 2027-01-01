@@ -45,6 +45,8 @@ bundles that select and configure them.
   (`con_name_auctions`) and offers (`con_name_offers`), which it allows from the start, the DEX
   (`con_pairs`, `con_dex`, `con_dex_helper`) and the two contracts behind DAOs
   (`con_dao_power`, `con_dao_factory`), so nobody can take these names first.
+  The DEX requires a different pair for every hop of a quote or swap, even
+  when the route returns to its starting token.
   Their own repositories develop them. `product_contracts.json` pins the
   copies here. Update both with `../scripts/sync-product-contracts.py`; after
   a network's genesis is final, its copies stay as they are.
