@@ -20,19 +20,19 @@
   {
     "name": "con_pairs",
     "bundle": "xian-dex/contract-bundle.json",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "d3a7a77a2e187c8005dddec1dfe91dd012d1b2c2e064be3953f2fced8d8fa26c"
   },
   {
     "name": "con_dex",
     "bundle": "xian-dex/contract-bundle.json",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "cc851ff28089dae00999b6e47e89234725692abc8b17465abf59cd22dd118ab1"
   },
   {
     "name": "con_dex_helper",
     "bundle": "xian-dex/contract-bundle.json",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "a45c68b4179963a5252a90c14454be32aa86826bd84f317842a4c6bf6f1dae4b"
   },
   {
