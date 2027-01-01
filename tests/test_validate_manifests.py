@@ -997,5 +997,11 @@ def test_the_bundle_must_carry_the_generated_account_registry(tmp_path, monkeypa
     with pytest.raises(SystemExit, match="mainnet_account_registry.json"):
         validate_manifests.validate_contract_bundles()
     path = contracts / "contracts_mainnet.json"
-    path.write_text(json.dumps(json.loads(path.read_text()) | {"account_registry": registry}))
+    bundle = json.loads(path.read_text())
+    bundle["account_registry"] = json.loads(json.dumps(registry, sort_keys=True))
+    path.write_text(json.dumps(bundle))
     validate_manifests.validate_contract_bundles()
+    bundle["account_registry"]["policy"]["transition_chi"] = 4096.0
+    path.write_text(json.dumps(bundle))
+    with pytest.raises(SystemExit, match="mainnet_account_registry.json"):
+        validate_manifests.validate_contract_bundles()

@@ -65,6 +65,40 @@ def read_unique_json(path: Path) -> dict[str, Any]:
     )
 
 
+def same_json(left: Any, right: Any) -> bool:
+    """Python equality alone treats true, 1 and 1.0 as interchangeable."""
+    return json.dumps(left, sort_keys=True, allow_nan=False) == json.dumps(
+        right, sort_keys=True, allow_nan=False
+    )
+
+
+def require_public_records(records: Any) -> None:
+    """Only copy public records that the node can install at genesis."""
+    from xian_accounts.hybrid import AccountRecord
+
+    if not isinstance(records, dict):
+        raise ValueError("the records must be an object keyed by account")
+    for index, (account, value) in enumerate(records.items(), 1):
+        if not isinstance(account, str) or not ACCOUNT_KEY.fullmatch(account):
+            raise ValueError(f"public record {index} needs a lowercase 64-hex account")
+        try:
+            AccountRecord.from_dict(value)
+        except ValueError as error:
+            raise ValueError(f"invalid public record {index}: {error}") from error
+
+
+def launch_contract(bundle: dict[str, Any], name: str) -> dict[str, Any]:
+    contracts = bundle.get("contracts") if isinstance(bundle, dict) else None
+    if not isinstance(contracts, list):
+        raise ValueError("contract bundle must contain a contracts list")
+    matches = [
+        row for row in contracts if isinstance(row, dict) and row.get("name") == name
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"launch bundle needs exactly one {name} contract")
+    return matches[0]
+
+
 def require_account(account: Any) -> str:
     if not isinstance(account, str) or not (
         ACCOUNT_KEY.fullmatch(account) or ACCOUNT_NAME.fullmatch(account)

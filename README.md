@@ -77,8 +77,10 @@ Validate after each change. Once a network's genesis is final, its copies stay a
 they are.
 
 The [launch scripts](scripts/README.md#writing-launch-files) stage a complete
-set of files before updating an existing draft. Wait for the command to finish
-before reviewing or distributing the outputs.
+set of files before updating an existing draft. Supply public account records
+only. The scripts validate their fields and require each contract they use
+to appear exactly once. Wait for the command to finish before reviewing or
+distributing the outputs.
 
 ## Principles
 

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from nacl.bindings import crypto_core_ed25519_is_valid_point
+from xian_accounts.hybrid import uint64
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
 from launch_files import publish_documents  # noqa: E402
@@ -30,10 +31,13 @@ from mainnet_allocations import (  # noqa: E402
     ACCOUNT_NAME,
     AMOUNT_TEXT,
     CUTOVER_NOTE,
+    DECIMAL_SUPPLY_LIMIT,
     MANGLED_KEY_LENGTH,
     allocation_balances,
+    launch_contract,
     read_unique_json,
     require_before_cutover,
+    require_public_records,
     require_supply,
     unique_object,
 )
@@ -292,22 +296,29 @@ def convert(source: dict, holders: dict, shares: dict, records: dict, options: d
 def _bridge(address: str | None, wrapped: str | None) -> dict | None:
     if (address is None) != (wrapped is None):
         raise ValueError("give the bridge address and the wrapped supply together")
-    return address and {"address": address, "wrapped": units(wrapped, "the wrapped supply")}
+    if address is None:
+        return None
+    return {"address": address, "wrapped": units(wrapped, "the wrapped supply")}
+
+
+def _initial_rate(bundle: dict) -> int:
+    args = launch_contract(bundle, "chi_cost").get("constructor_args")
+    rate = args.get("initial_rate") if isinstance(args, dict) else None
+    if type(rate) is not int or not 0 < rate < DECIMAL_SUPPLY_LIMIT:
+        raise ValueError("chi_cost requires an integer initial_rate between 1 and 10^61 - 1")
+    return rate
 
 
 def _run(args: argparse.Namespace) -> dict:
     source, holders, digest = _snapshot_with_digest(args.snapshot)
     records = read_unique_json(args.records) if args.records else {}
-    contracts = {
-        contract["name"]: contract.get("constructor_args")
-        for contract in read_unique_json(args.bundle)["contracts"]
-    }
+    require_public_records(records)
     options = {
         "minimum": units(args.minimum_xian, "the XIAN minimum"),
         "minimum_usdc": units(args.minimum_usdc, "the USDC minimum"),
         "bridge": _bridge(args.bridge_address, args.wrapped_supply),
-        "transition_chi": args.transition_chi,
-        "chi_per_xian": contracts["chi_cost"]["initial_rate"],
+        "transition_chi": uint64(args.transition_chi),
+        "chi_per_xian": _initial_rate(read_unique_json(args.bundle)),
         "sha256": digest,
     }
     shares = load_shares(args.base, records)

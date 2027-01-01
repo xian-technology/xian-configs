@@ -36,6 +36,19 @@ Helpers that generate and validate the committed network assets.
 
 ## Writing launch files
 
+Use the `xian-cli` Python environment for launch preparation. Supply
+`--records` as a JSON object mapping lowercase 64-hex handles to
+[public account records](../contracts/README.md#validator-and-account-keys).
+Keep wallet backups and seeds separate. An invalid record stops the command
+before publication, even for an account outside the operator roster.
+Verify ownership independently.
+
+The cutover needs exactly one `chi_cost` contract with a positive integer
+`initial_rate` below 10⁶¹. The transition cost must fit an unsigned 64-bit
+integer and the network's transaction limit. Sync and validation compare
+registry values by JSON type. For example, write `4096` for the integer
+transition cost. A decimal such as `4096.0` changes the approved input.
+
 `launch_people.py`, `old_chain_snapshot.py`, `cutover_allocations.py` and
 `sync-mainnet-allocations.py` write each set of JSON documents in a private
 `.xian-launch-write` directory under the destination. Use regular output

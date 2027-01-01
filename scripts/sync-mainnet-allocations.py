@@ -11,9 +11,12 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 from launch_files import publish_documents  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     allocation_total,
+    launch_contract,
     load_allocation_balances,
     read_unique_json,
+    require_public_records,
     require_supply,
+    same_json,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -24,13 +27,7 @@ BUNDLE_PATH = REPO_ROOT / "contracts" / "contracts_mainnet.json"
 
 
 def currency_contract(bundle: dict[str, Any]) -> dict[str, Any]:
-    contracts = bundle.get("contracts")
-    if not isinstance(contracts, list):
-        raise ValueError("contract bundle must contain a contracts list")
-    for contract in contracts:
-        if isinstance(contract, dict) and contract.get("name") == "currency":
-            return contract
-    raise ValueError("contract bundle missing currency contract")
+    return launch_contract(bundle, "currency")
 
 
 def expected_bundle_payload(bundle: dict[str, Any], balances: dict[str, str]) -> dict[str, Any]:
@@ -45,6 +42,9 @@ def expected_bundle_payload(bundle: dict[str, Any], balances: dict[str, str]) ->
     constructor_args["initial_balances"] = balances
     if REGISTRY_PATH.exists():
         expected["account_registry"] = read_unique_json(REGISTRY_PATH)
+    if "account_registry" in expected:
+        registry = expected["account_registry"]
+        require_public_records(registry.get("records") if isinstance(registry, dict) else None)
     return expected
 
 
@@ -62,7 +62,7 @@ def main() -> int:
     expected = expected_bundle_payload(bundle, balances)
 
     if args.check:
-        if expected != bundle:
+        if not same_json(expected, bundle):
             raise SystemExit("contracts_mainnet.json is stale; run sync-mainnet-allocations.py")
         print("contracts_mainnet.json matches mainnet_allocations.json")
         return 0

@@ -34,6 +34,16 @@ def address(seed):
 A, B, C, D = (address(seed) for seed in range(1, 5))
 
 
+@pytest.fixture(scope="module")
+def public_records():
+    from xian_py.account_master import MasterAccountTransitionDraft
+
+    return {
+        account: MasterAccountTransitionDraft("xian-mainnet-1", account, 0).active["record"]
+        for account in (A, B, C, D)
+    }
+
+
 def total(texts):
     value = sum(Fraction(text) for text in texts)
     return cutover.text(int(value * cutover.UNIT))
@@ -182,6 +192,12 @@ def test_the_bridge_must_cover_the_wrapped_supply(run):
             run(rows, **lone)
 
 
+def test_blank_bridge_address_stops_cutover_with_a_clear_error(run, tmp_path):
+    with pytest.raises(SystemExit, match="bridge"):
+        run([(A, "10", "0")], bridge_address="", wrapped_supply="1")
+    assert not (tmp_path / "out").exists()
+
+
 def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
     rows = [
         (A, "50", "1"),
@@ -212,11 +228,20 @@ def test_what_nobody_can_upgrade_stays_with_the_dao_and_is_reported(run):
     assert same == {A.upper(): True, B.upper(): False}
 
 
-def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(run):
-    record = {"version": 1}
+@pytest.mark.parametrize("records", [{A: {"private_key": "fixture-only"}}, {A: None}, []])
+def test_invalid_records_cannot_exclude_a_holder_from_enrollment(run, tmp_path, records):
+    with pytest.raises(SystemExit, match="record") as error:
+        run([(A, "0", "2")], records=records)
+    assert "fixture-only" not in str(error.value)
+    if isinstance(records, dict):
+        assert "public record 1" in str(error.value)
+    assert not (tmp_path / "out").exists()
+
+
+def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(run, public_records):
     files = run(
         [(C, "14", "0"), (A, "1", "2"), (B, "9", "0")],
-        records={C: record, A: record, B: record, D: record},
+        records=public_records,
     )
     balances = load_allocation_balances(files["mainnet_allocations"])
     assert balances == SHARES | {"dao": "109611096", A: "1", C: "14"}
@@ -228,14 +253,14 @@ def test_an_address_with_a_record_gets_its_balance_but_no_listing_and_no_top_up(
     assert report["ignored"] == {"addresses": 1, "xian": "9", "usdc": "0"}
 
 
-def test_a_share_of_a_holder_needs_a_record(run, tmp_path):
+def test_a_share_of_a_holder_needs_a_record(run, tmp_path, public_records):
     base = json.loads((ROOT / "contracts" / "mainnet_allocations.json").read_text())
     base["currency"]["balances"] |= {A: "11", "dao": "109611100"}
     path = tmp_path / "with-a-key.json"
     path.write_text(json.dumps(base))
     with pytest.raises(SystemExit, match=f"already contains a holder: {A}"):
         run([(A, "4", "0")], base_path=path)
-    files = run([(A, "4", "1")], base_path=path, records={A: {"version": 1}})
+    files = run([(A, "4", "1")], base_path=path, records={A: public_records[A]})
     assert load_allocation_balances(files["mainnet_allocations"])[A] == "15"
 
 
@@ -301,10 +326,47 @@ def test_a_higher_price_needs_a_higher_minimum(run):
             run([(A, "1", "0")], transition_chi=price)
 
 
+def test_transition_price_must_fit_the_node_policy(run, tmp_path):
+    with pytest.raises(SystemExit, match="64-bit"):
+        run([(A, "10", "0")], transition_chi=2**64, minimum_xian="100000000000000000")
+    assert not (tmp_path / "out").exists()
+
+
 def test_the_price_of_an_upgrade_is_rounded_up():
     price = Fraction(4096, 600)
     cost = cutover._upgrade_cost(4096, 600, 10 * cutover.UNIT)
     assert Fraction(cost - 1, cutover.UNIT) < price <= Fraction(cost, cutover.UNIT)
+
+
+@pytest.mark.parametrize("rates", [[0], [-500], [500.0], [True], [10**61], [], [500, 1000]])
+def test_cutover_requires_one_price_the_node_can_use(run, tmp_path, rates):
+    bundle = tmp_path / "bundle.json"
+    entries = [
+        {"name": "chi_cost", "constructor_args": {"initial_rate": rate}} for rate in rates
+    ]
+    bundle.write_text(json.dumps({"contracts": entries}))
+    with pytest.raises(SystemExit, match="chi_cost"):
+        run([(A, "0", "2")], bundle=bundle, minimum_xian="4096")
+    assert not (tmp_path / "out").exists()
+
+
+def test_cutover_refuses_a_missing_price_before_writing(run, tmp_path):
+    bundle = tmp_path / "bundle.json"
+    bundle.write_text('{"contracts":[{"name":"chi_cost","constructor_args":null}]}')
+    with pytest.raises(SystemExit, match="chi_cost"):
+        run([(A, "0", "2")], bundle=bundle)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("rate", "price"), [(1, "4096"), (10**61 - 1, "0." + "0" * 29 + "1")]
+)
+def test_boundary_chi_rates_still_cover_a_positive_upgrade(run, tmp_path, rate, price):
+    bundle = tmp_path / "bundle.json"
+    entries = [{"name": "chi_cost", "constructor_args": {"initial_rate": rate}}]
+    bundle.write_text(json.dumps({"contracts": entries}))
+    files = run([(A, "0", "2")], bundle=bundle, minimum_xian="4096")
+    assert read(files["report"])["upgrade"]["xian"] == price
 
 
 def test_the_holders_cannot_take_more_than_the_dao_has(run):
@@ -454,9 +516,11 @@ def test_the_result_cannot_be_the_base_of_another_run(run):
 
 
 @pytest.mark.parametrize("registered_before", [True, False])
-def test_adding_records_cannot_pay_the_same_holder_twice(run, tmp_path, registered_before):
+def test_adding_records_cannot_pay_the_same_holder_twice(
+    run, tmp_path, registered_before, public_records
+):
     rows = [(A, "50", "0")]
-    records = {A: {"version": 1}}
+    records = {A: public_records[A]}
     first = run(rows, records=records if registered_before else {})["mainnet_allocations"]
     assert load_allocation_balances(first)[A] == "50"
     with pytest.raises(SystemExit, match="already contains"):

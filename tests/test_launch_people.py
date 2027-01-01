@@ -176,6 +176,37 @@ def test_record_input_is_an_account_mapping(contracts, people, records):
         launch_people.fill(contracts, people, list(records))
 
 
+def test_only_public_records_reach_the_draft(contracts, people, records):
+    before = {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+    member = MEMBERS[0]
+    backup = records[member] | {"private_key": "fixture-only"}
+    with pytest.raises(ValueError, match="public record") as error:
+        launch_people.fill(contracts, people, records | {member: backup})
+    assert "fixture-only" not in str(error.value)
+    assert before == {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+
+
+def test_extra_records_still_need_canonical_handles(contracts, people, records):
+    with pytest.raises(ValueError, match="account"):
+        launch_people.fill(contracts, people, records | {"A" * 64: records[MEMBERS[0]]})
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_draft_needs_exactly_one_target_for_each_launch_role(
+    contracts, people, records, count
+):
+    path = contracts / "contracts_mainnet.json"
+    bundle = json.loads(path.read_text())
+    target = next(row for row in bundle["contracts"] if row["name"] == "con_pairs")
+    bundle["contracts"].remove(target)
+    bundle["contracts"].extend([target] * count)
+    path.write_text(json.dumps(bundle))
+    before = {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+    with pytest.raises(ValueError, match="con_pairs"):
+        launch_people.fill(contracts, people, records)
+    assert before == {path.name: path.read_bytes() for path in contracts.glob("*.json")}
+
+
 def test_the_command_writes_the_two_files(contracts, people, records, tmp_path, capsys):
     arguments = ["--contracts-dir", str(contracts)]
     for name, document in (("people", people), ("records", records)):

@@ -23,8 +23,10 @@ from mainnet_allocations import (  # noqa: E402
     FOUNDATION_BALANCE,
     MAX_BONUSES,
     SUPPLY,
+    launch_contract,
     read_unique_json,
     require_before_cutover,
+    require_public_records,
 )
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
@@ -76,8 +78,7 @@ def _check_members(members: Any) -> None:
 
 def _check(people: dict[str, Any], records: dict[str, Any]) -> None:
     _exact(people, FIELDS, "the people")
-    if not isinstance(records, dict):
-        raise ValueError("the records must be an object keyed by account")
+    require_public_records(records)
     operators = _operator_accounts(people["operators"])
     members = people["foundation_members"]
     _check_members(members)
@@ -136,10 +137,8 @@ def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -
     allocation["currency"]["balances"] = balances
     bundle_path = contracts_dir / "contracts_mainnet.json"
     bundle = read_unique_json(bundle_path)
-    changes = _constructor_changes(people, balances)
-    for contract in bundle["contracts"]:
-        if contract["name"] in changes:
-            contract["constructor_args"] |= changes[contract["name"]]
+    for name, changes in _constructor_changes(people, balances).items():
+        launch_contract(bundle, name)["constructor_args"] |= changes
     bundle["account_registry"] = {
         "policy": POLICY,
         "records": dict(sorted(records.items())),

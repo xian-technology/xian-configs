@@ -212,3 +212,42 @@ def test_sync_refuses_duplicate_custody_keys_without_rewriting(tmp_path, monkeyp
     with pytest.raises(ValueError, match="duplicate key"):
         sync.main()
     assert path.read_text() == original
+
+
+@pytest.mark.parametrize("contracts", [None, [], [{"name": "currency"}, {"name": "currency"}]])
+def test_sync_requires_a_unique_currency_constructor(contracts):
+    with pytest.raises(ValueError, match="currency|contracts list"):
+        sync.expected_bundle_payload({"contracts": contracts}, {KEY: "1"})
+
+
+@pytest.mark.parametrize("account", [KEY, KEY.upper()])
+def test_sync_cannot_publish_an_invalid_registry(tmp_path, monkeypatch, account):
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps({"records": {account: {"private_key": "fixture-only"}}}))
+    monkeypatch.setattr(sync, "REGISTRY_PATH", path)
+    with pytest.raises(ValueError, match="public record" if account == KEY else "account"):
+        sync.expected_bundle_payload({"contracts": [{"name": "currency"}]}, {KEY: "1"})
+
+
+def test_sync_check_detects_registry_policy_type_drift(tmp_path, monkeypatch):
+    registry = tmp_path / "mainnet_account_registry.json"
+    approved = {"policy": {"version": 2, "transition_chi": 4096}, "records": {}}
+    registry.write_text(json.dumps(approved))
+    bundle = tmp_path / "contracts_mainnet.json"
+    initial = json.loads(sync.BUNDLE_PATH.read_text())
+    initial["account_registry"] = {"policy": {"version": 2, "transition_chi": 4096.0}, "records": {}}
+    bundle.write_text(json.dumps(initial))
+    monkeypatch.setattr(sync, "BUNDLE_PATH", bundle)
+    monkeypatch.setattr(sync, "REGISTRY_PATH", registry)
+    monkeypatch.setattr(sync, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(sync.sys, "argv", ["sync-mainnet-allocations.py", "--check"])
+    with pytest.raises(SystemExit, match="stale"):
+        sync.main()
+    monkeypatch.setattr(sync.sys, "argv", ["sync-mainnet-allocations.py"])
+    assert sync.main() == 0
+    repaired = json.loads(bundle.read_text())
+    assert type(repaired["account_registry"]["policy"]["transition_chi"]) is int
+    monkeypatch.setattr(sync.sys, "argv", ["sync-mainnet-allocations.py", "--check"])
+    repaired["account_registry"] = json.loads(json.dumps(approved, sort_keys=True))
+    bundle.write_text(json.dumps(repaired))
+    assert sync.main() == 0

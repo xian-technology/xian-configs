@@ -17,7 +17,9 @@ from mainnet_allocations import (
     FOUNDATION_BALANCE,
     MAX_BONUSES,
     load_allocation_balances,
+    read_unique_json,
     require_supply,
+    same_json,
 )
 from xian.account_registry import LEGACY_PREFIX, RECORD_PREFIX, validate_account_genesis
 from xian.genesis_builder import build_bundle_network_genesis
@@ -433,6 +435,49 @@ def validate_product_contracts() -> None:
             find_contract(contracts, pin["name"], bundle_path=bundle_path)
 
 
+def _read_bundle(bundle_path: Path, registry: Path) -> dict:
+    payload = read_unique_json(bundle_path)
+    contracts = payload.get("contracts")
+    if not isinstance(contracts, list) or not contracts:
+        raise SystemExit(f"contract bundle has no contracts array: {bundle_path}")
+    if registry.exists() and not same_json(read_unique_json(registry), payload.get("account_registry")):
+        raise SystemExit(f"account_registry in {bundle_path} must match {registry.name}")
+    return payload
+
+
+def _validator_constructor(contracts: list[dict], bundle_path: Path) -> dict:
+    validators_contract = find_contract(contracts, "validators", bundle_path=bundle_path)
+    constructor_args = validators_contract.get("constructor_args")
+    if not isinstance(constructor_args, dict):
+        raise SystemExit(
+            f"validators constructor_args must be an object in {bundle_path}"
+        )
+
+    missing_keys = [
+        key
+        for key in REQUIRED_VALIDATORS_CONSTRUCTOR_ARGS
+        if key not in constructor_args
+    ]
+    if missing_keys:
+        raise SystemExit(
+            "validators constructor_args must pin the full validator "
+            f"policy surface in {bundle_path}; missing {missing_keys}"
+        )
+
+    genesis_nodes = constructor_args["genesis_nodes"]
+    if not isinstance(genesis_nodes, list) or not genesis_nodes:
+        raise SystemExit(
+            f"validators genesis_nodes must be a non-empty list in {bundle_path}"
+        )
+
+    registration_fee = constructor_args["genesis_registration_fee"]
+    if genesis_amount(registration_fee, "genesis_registration_fee") <= 0:
+        raise SystemExit(
+            f"validators genesis_registration_fee must be positive in {bundle_path}"
+        )
+    return constructor_args
+
+
 def validate_contract_bundles() -> None:
     contracts_dir = REPO_ROOT / "contracts"
     bundle_paths = sorted(contracts_dir.glob("contracts_*.json"))
@@ -446,10 +491,9 @@ def validate_contract_bundles() -> None:
 
     for bundle_name in ACTIVE_BUNDLE_NAMES:
         bundle_path = contracts_dir / f"contracts_{bundle_name}.json"
-        payload = json.loads(bundle_path.read_text(encoding="utf-8"))
-        contracts = payload.get("contracts")
-        if not isinstance(contracts, list) or not contracts:
-            raise SystemExit(f"contract bundle has no contracts array: {bundle_path}")
+        registry = contracts_dir / f"{bundle_name}_account_registry.json"
+        payload = _read_bundle(bundle_path, registry)
+        contracts = payload["contracts"]
         validate_validator_coordinator(contracts, bundle_path=bundle_path)
         validate_upgrade_lead_times(
             contracts,
@@ -457,51 +501,7 @@ def validate_contract_bundles() -> None:
             bundle_path=bundle_path,
         )
         validate_currency_allocations(contracts, bundle_name=bundle_name, bundle_path=bundle_path)
-        registry = contracts_dir / f"{bundle_name}_account_registry.json"
-        if registry.exists() and json.loads(registry.read_text()) != payload.get("account_registry"):
-            raise SystemExit(f"account_registry in {bundle_path} must match {registry.name}")
-
-        validators_contract = next(
-            (
-                contract
-                for contract in contracts
-                if contract.get("name") == "validators"
-            ),
-            None,
-        )
-        if validators_contract is None:
-            raise SystemExit(
-                f"contract bundle missing validators seed data: {bundle_path}"
-            )
-
-        constructor_args = validators_contract.get("constructor_args")
-        if not isinstance(constructor_args, dict):
-            raise SystemExit(
-                f"validators constructor_args must be an object in {bundle_path}"
-            )
-
-        missing_keys = [
-            key
-            for key in REQUIRED_VALIDATORS_CONSTRUCTOR_ARGS
-            if key not in constructor_args
-        ]
-        if missing_keys:
-            raise SystemExit(
-                "validators constructor_args must pin the full validator "
-                f"policy surface in {bundle_path}; missing {missing_keys}"
-            )
-
-        genesis_nodes = constructor_args["genesis_nodes"]
-        if not isinstance(genesis_nodes, list) or not genesis_nodes:
-            raise SystemExit(
-                f"validators genesis_nodes must be a non-empty list in {bundle_path}"
-            )
-
-        registration_fee = constructor_args["genesis_registration_fee"]
-        if genesis_amount(registration_fee, "genesis_registration_fee") <= 0:
-            raise SystemExit(
-                f"validators genesis_registration_fee must be positive in {bundle_path}"
-            )
+        constructor_args = _validator_constructor(contracts, bundle_path)
 
         validate_rewards_config(
             label=f"canonical {bundle_name}",
@@ -514,7 +514,7 @@ def validate_contract_bundles() -> None:
             validate_explicit_genesis_key_maps(
                 label="canonical mainnet",
                 constructor_args=constructor_args,
-                genesis_nodes=genesis_nodes,
+                genesis_nodes=constructor_args["genesis_nodes"],
                 bundle_path=bundle_path,
             )
             validate_governance_config(
