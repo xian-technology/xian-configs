@@ -651,18 +651,61 @@ def test_manual_equal_power_is_enforced(client):
         )
 
 
-@pytest.mark.parametrize("floor", ["min_self_bond", "min_total_bond"])
-def test_manual_bond_floor_until_exit(client, floor):
-    currency, validators = _funded_manual(client, **{floor: 100})
-    member = _admit(client, currency, validators, bond=110)
-    validators.unbond_self(amount=10, signer=member)
+@pytest.mark.parametrize("mode", ["manual", "hybrid", "auto_top_n"])
+@pytest.mark.parametrize(
+    "delegated, remaining, floor", [(201, 100, "self"), (199, 101, "total")]
+)
+def test_active_bond_floors_until_exit(client, mode, delegated, remaining, floor):
+    currency, validators = _deploy(
+        client,
+        selection_mode=mode,
+        min_self_bond=100,
+        min_total_bond=300,
+        power_mode="stake_weighted",
+        default_node_power=300,
+        genesis_self_bonds={NODE1: 300, NODE2: 300},
+        escrow=600,
+    )
+    currency.approve(amount=delegated, to="validators", signer="founder")
+    validators.delegate(validator=NODE1, amount=delegated, signer="founder")
+    validators.unbond_self(amount=300 - remaining, signer=NODE1)
+    # Only manual voting power follows stake between rebalances.
+    expected_power = remaining + delegated if mode == "manual" else 300
     for leaving in (False, True):
         if leaving:
-            validators.announce_leave(signer=member)
-        with pytest.raises(AssertionError, match="minimum"):
-            validators.unbond_self(amount=100, signer=member)
-        assert validators.get_validator(account=member)["self_bond"] == 100
-        assert validators.get_pending_unbond_ids(owner=member) == [1]
+            validators.announce_leave(signer=NODE1)
+        with pytest.raises(AssertionError, match=f"minimum {floor} bond"):
+            validators.unbond_self(amount=1, signer=NODE1)
+        assert validators.get_validator(account=NODE1)["self_bond"] == remaining
+        assert validators.get_pending_unbond_ids(owner=NODE1) == [1]
+        assert validators.member_weight(account=NODE1) == expected_power
+        assert NODE1 in validators.get_members()
+
+    validators.undelegate(validator=NODE1, amount=delegated, signer="founder")
+    assert validators.get_pending_unbond_ids(owner="founder") == [2]
+    assert (NODE1 in validators.get_members()) == (mode != "manual")
+
+
+@pytest.mark.parametrize("mode", ["manual", "hybrid", "auto_top_n"])
+def test_last_member_cannot_withdraw_to_the_candidate_minimum(client, mode):
+    currency, validators = _deploy(
+        client,
+        selection_mode=mode,
+        genesis_nodes=[NODE1],
+        genesis_self_bonds={NODE1: 300},
+        escrow=300,
+        genesis_registration_fee=100,
+        min_self_bond=100,
+        min_total_bond=300,
+    )
+    _register(client, currency, validators, NODE2, bond=300)
+    with pytest.raises(AssertionError, match="minimum total bond"):
+        validators.unbond_self(amount=200, signer=NODE1)
+    assert validators.get_members() == [NODE1]
+    assert validators.get_pending_unbond_ids(owner=NODE1) == []
+
+    validators.unbond_self(amount=200, signer=NODE2)
+    assert validators.get_validator(account=NODE2)["self_bond"] == 100
 
 
 def test_manual_delegator_can_withdraw_and_underfunded_member_loses_seat(client):

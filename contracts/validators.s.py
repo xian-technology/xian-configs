@@ -1369,15 +1369,16 @@ def demote_member(account: str):
     ensure_candidate(account)
 
 
-def reconcile_manual_stake(account: str, voluntary: bool = False):
-    if policy("selection_mode") != "manual" or account not in active_nodes_list():
+def reconcile_stake(account: str, self_withdrawal: bool = False):
+    manual = policy("selection_mode") == "manual"
+    if not (manual or self_withdrawal) or account not in active_nodes_list():
         return
-    if voluntary:
+    if self_withdrawal:
         require_min_bonds(account)
     elif not meets_min_bonds(account) and not is_last_active_validator(account):
         demote_member(account)
         return
-    if policy("power_mode") == "stake_weighted":
+    if manual and policy("power_mode") == "stake_weighted":
         powers[account] = selected_validator_power(account)
 
 
@@ -1447,7 +1448,7 @@ def slash_live_stake(account: str, slash_bps: int, reason: str):
     delegated_slashed = slash_amount - self_slashed
     slash_self_bond(account, self_slashed)
     total_delegated[account] -= delegated_slashed
-    reconcile_manual_stake(account)
+    reconcile_stake(account)
     destination = policy("slash_destination")
     pay_slash(account, slash_amount, destination)
     return {
@@ -1541,7 +1542,7 @@ def apply_pending_slash_part(
         assert total_delegated[account] >= amount, "Penalty exceeds stake."
         total_delegated[account] -= amount
         # The coordinator applies both live parts together, including zero.
-        reconcile_manual_stake(account)
+        reconcile_stake(account)
     else:
         assert kind == "pending_unbond", "Invalid penalty participant."
         unbond = pending_unbonds[unbond_id]
@@ -2359,7 +2360,7 @@ def bond_self(amount: decimal):
         main_account=ctx.caller,
     )
     self_bond[ctx.caller] = self_bond[ctx.caller] + amount
-    reconcile_manual_stake(ctx.caller)
+    reconcile_stake(ctx.caller)
     return validator_record(ctx.caller)
 
 
@@ -2376,7 +2377,7 @@ def unbond_self(amount: decimal):
     )
 
     self_bond[ctx.caller] = self_bond[ctx.caller] - amount
-    reconcile_manual_stake(ctx.caller, True)
+    reconcile_stake(ctx.caller, True)
     return create_pending_unbond(
         owner=ctx.caller,
         validator=ctx.caller,
@@ -2401,7 +2402,7 @@ def delegate(validator: str, amount: decimal, reward_key: str = None):
         main_account=delegator,
     )
     add_pool_shares(delegator, validator, shares, amount)
-    reconcile_manual_stake(validator)
+    reconcile_stake(validator)
     reset_reward_debt(delegator, validator)
 
     if reward_key is not None:
@@ -2436,7 +2437,7 @@ def undelegate(validator: str, amount: decimal):
     settle_delegator_reward(delegator, validator)
     shares, released = released_stake(delegator, validator, amount, value)
     remove_pool_shares(delegator, validator, shares, released)
-    reconcile_manual_stake(validator)
+    reconcile_stake(validator)
     reset_reward_debt(delegator, validator)
 
     UndelegatedEvent(

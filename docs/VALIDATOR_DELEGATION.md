@@ -230,6 +230,12 @@ also applies to `add_member` when selection changes to `auto_top_n`.
 
 ### Leaving
 
+In every selection mode, an active validator can use `unbond_self` only if
+the remaining self bond meets `min_self_bond` and the remaining stake including
+delegations meets `min_total_bond`. Both limits still apply after announcing
+departure and to the last active validator. A refused withdrawal creates no
+pending unbond. Delegators remain free to withdraw.
+
 Validators announce leave first, then leave after the configured delay. An
 announcement preserves active membership and the pending leave deadline during
 automatic rebalances; jail, bond eligibility, and stake ranking can still make
@@ -614,10 +620,8 @@ must cover both minimums with its own bond at genesis. `genesis_bonuses`
 names the part of these bonds that is a bonus. Final validation rejects
 an unfunded roster.
 
-Manual validators must keep both bond floors until exit, including while
-leaving. A self-withdrawal below either floor fails atomically. Delegators
-can still withdraw, so a validator needs a margin above `min_total_bond`.
-A shortfall from withdrawal or slashing moves the
+Keep a margin above `min_total_bond` when relying on delegations.
+In manual mode a shortfall from a delegator withdrawal or slashing moves the
 validator to approved, inactive status when live stake changes, even during
 a multi-block penalty. After a top-up, readmission needs another vote.
 If the sole member falls short, `get_validator` reports `meets_min_bonds`
