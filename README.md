@@ -79,8 +79,10 @@ they are.
 The [launch scripts](scripts/README.md#writing-launch-files) stage a complete
 set of files before updating an existing draft. Supply public account records
 only. The scripts validate their fields and require each contract they use
-to appear exactly once. Wait for the command to finish before reviewing or
-distributing the outputs.
+to appear exactly once. Keep the checksum files with each review. Install
+a reviewed cutover with `scripts/sync-mainnet-allocations.py --cutover-dir DIR`
+and repeat with `--check` to verify the copies. Wait for both checks and
+manifest validation to finish before distributing the outputs.
 
 ## Principles
 

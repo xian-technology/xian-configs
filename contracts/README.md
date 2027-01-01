@@ -248,7 +248,10 @@ An export doesn't show open bridge transfers. Finish them before the last height
 export is in the
 [launch plan](https://github.com/xian-technology/xian-meta/blob/main/docs/MAINNET_LAUNCH_PLAN.md#export-the-old-state).
 
-The second tool writes four files:
+Keep both snapshot files with `snapshot.sha256.json`. The cutover script
+verifies the snapshot and report before using the balances.
+
+The second tool writes four documents and their hashes in `cutover.sha256.json`.
 
 - `mainnet_allocations.json` pays the holders out of the share of `dao`, so the
   supply stays 111,111,111 XIAN. The notes in the file state the rule below with
@@ -275,8 +278,11 @@ inputs give the same bytes. An address in `--records` follows the same rule, but
 not listed and gets no top-up, because it already has new keys. Always rerun
 with the original shares before payments (`--base`). Keep the generated notes
 intact. They identify a prior cutover even if all holders now have key records,
-so the tool can refuse to pay them again. Copy the first two files into this directory,
-run `../scripts/sync-mainnet-allocations.py`, and validate.
+so the tool can refuse to pay them again. Compare every output with a second
+run from the approved original inputs. Use the
+[verified installation commands](../scripts/README.md#review-and-install)
+to copy the first two files, record the checksums, update the bundle and
+check the result.
 
 ## Validator and account keys
 

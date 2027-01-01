@@ -345,3 +345,22 @@ def test_a_float_of_an_old_contract_keeps_its_digits(run):
     snapshot, _ = run(export_state)
     [carol] = [row for row in snapshot["balances"] if row["address"] == CAROL]
     assert carol["XIAN"] == "30.1"
+
+
+def test_snapshot_report_and_snapshot_are_verified_together(run, tmp_path):
+    run()
+    output = tmp_path / "out"
+    snapshot = output / "snapshot.json"
+    checksums = json.loads((output / "snapshot.sha256.json").read_text())
+    assert checksums == {
+        name: hashlib.sha256((output / name).read_bytes()).hexdigest()
+        for name in ("snapshot.json", "snapshot_report.json")
+    }
+    cutover_allocations.load_snapshot(snapshot)
+    for name in checksums:
+        path = output / name
+        original = path.read_bytes()
+        path.write_bytes(original + b" ")
+        with pytest.raises(ValueError, match=name):
+            cutover_allocations.load_snapshot(snapshot)
+        path.write_bytes(original)

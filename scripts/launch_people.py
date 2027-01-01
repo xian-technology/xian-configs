@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
-from launch_files import publish_documents  # noqa: E402
+from launch_checksums import CUTOVER, GENESIS_INPUTS  # noqa: E402
+from launch_files import read_launch_files, update_launch_files  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     BONUS,
     FOUNDATION,
@@ -125,6 +126,12 @@ def _constructor_changes(people: dict[str, Any], balances: dict[str, str]) -> di
 def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -> dict[str, str]:
     """Change the bundle and the allocation. Returns the shares before the holders are paid."""
     _check(people, records)
+    with update_launch_files(contracts_dir) as publish:
+        CUTOVER.verify(contracts_dir, files=GENESIS_INPUTS)
+        return _fill(contracts_dir, people, records, publish)
+
+
+def _fill(contracts_dir, people, records, publish):
     bonuses = BONUS * len(people["operators"])
     balances = {
         FOUNDATION: str(FOUNDATION_BALANCE),
@@ -143,7 +150,7 @@ def fill(contracts_dir: Path, people: dict[str, Any], records: dict[str, Any]) -
         "policy": POLICY,
         "records": dict(sorted(records.items())),
     }
-    publish_documents(contracts_dir, {allocation_path.stem: allocation, bundle_path.stem: bundle})
+    publish({allocation_path.stem: allocation, bundle_path.stem: bundle})
     return balances
 
 
@@ -154,8 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--contracts-dir", type=Path, default=CONTRACTS)
     args = parser.parse_args(argv)
     try:
-        people = read_unique_json(args.people)
-        balances = fill(args.contracts_dir, people, read_unique_json(args.records))
+        with read_launch_files(args.people.parent, args.records.parent):
+            people = read_unique_json(args.people)
+            records = read_unique_json(args.records)
+        balances = fill(args.contracts_dir, people, records)
     except ValueError as error:
         raise SystemExit(str(error)) from error
     print(f"{len(people['operators'])} operators and three foundation members: {balances}")

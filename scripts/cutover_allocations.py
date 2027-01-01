@@ -25,7 +25,8 @@ from nacl.bindings import crypto_core_ed25519_is_valid_point
 from xian_accounts.hybrid import uint64
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))
-from launch_files import publish_documents  # noqa: E402
+from launch_checksums import CUTOVER, SNAPSHOT, regular_file  # noqa: E402
+from launch_files import publish_documents, read_launch_files  # noqa: E402
 from mainnet_allocations import (  # noqa: E402
     ACCOUNT_KEY,
     ACCOUNT_NAME,
@@ -83,14 +84,22 @@ def snapshot_source(value: Any) -> dict[str, Any]:
 
 def load_snapshot(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]]]:
     """The source and the balances by address, reconciled with the stated totals."""
-    source, holders, _ = _snapshot_with_digest(path)
+    with read_launch_files(path.parent):
+        source, holders, _ = _snapshot_with_digest(path)
     return source, holders
 
 
 def _snapshot_with_digest(path: Path) -> tuple[dict[str, Any], dict[str, dict[str, int]], str]:
     # Another operator may replace the snapshot while we read the remaining inputs.
-    raw = path.read_bytes()
+    raw = regular_file(path).read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
+    if path.name == "snapshot.json":
+        SNAPSHOT.verify(path.parent, known={path.name: digest})
+    source, holders = _parse_snapshot(raw)
+    return source, holders, digest
+
+
+def _parse_snapshot(raw: bytes) -> tuple[dict[str, Any], dict[str, dict[str, int]]]:
     snapshot = _exact(
         json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object),
         {"schema", "source", "totals", "balances"},
@@ -114,7 +123,7 @@ def _snapshot_with_digest(path: Path) -> tuple[dict[str, Any], dict[str, dict[st
         total, stated = _total(holders, asset), units(totals[asset], f"total of {asset}")
         if total != stated:
             raise ValueError(f"{asset} balances add up to {text(total)}, not {text(stated)}")
-    return source, holders, digest
+    return source, holders
 
 
 def _total(holders: dict[str, dict[str, int]], asset: str) -> int:
@@ -350,10 +359,12 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        documents = _run(args)
+        inputs = (args.snapshot, args.base, args.bundle, args.records)
+        with read_launch_files(*(p.parent for p in inputs if p)):
+            documents = _run(args)
     except ValueError as error:
         raise SystemExit(str(error)) from error
-    publish_documents(args.output_dir, documents)
+    publish_documents(args.output_dir, documents, review=CUTOVER)
     report = documents["report"]
     print(json.dumps({k: report[k] for k in ("rule", "ignored", "top_up", "supply")}, indent=2))
     return 0

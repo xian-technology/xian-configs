@@ -10,6 +10,8 @@ from pathlib import Path
 from foundation_contract import FOUNDATION as FOUNDATION_SOURCE
 from foundation_contract import foundation_source
 from generate_token_factory_artifacts import verify_token_factory_artifacts
+from launch_checksums import CUTOVER, GENESIS_INPUTS
+from launch_files import read_launch_files
 from mainnet_allocations import (
     ACCOUNT_KEY,
     BONUS,
@@ -352,6 +354,10 @@ def validate_currency_allocations(
             )
         return
 
+    _validate_founder(currency, balances, bundle_path)
+
+
+def _validate_founder(currency: dict, balances: dict, bundle_path: Path) -> None:
     founder = currency.get("local_founder_account")
     if (
         not isinstance(founder, str)
@@ -480,6 +486,12 @@ def _validator_constructor(contracts: list[dict], bundle_path: Path) -> dict:
 
 def validate_contract_bundles() -> None:
     contracts_dir = REPO_ROOT / "contracts"
+    with read_launch_files(contracts_dir):
+        CUTOVER.verify(contracts_dir, files=GENESIS_INPUTS)
+        _validate_contract_bundles(contracts_dir)
+
+
+def _validate_contract_bundles(contracts_dir: Path) -> None:
     bundle_paths = sorted(contracts_dir.glob("contracts_*.json"))
     expected_names = {f"contracts_{name}.json" for name in ACTIVE_BUNDLE_NAMES}
     actual_names = {path.name for path in bundle_paths}
@@ -909,11 +921,11 @@ def validate_network_manifests() -> None:
 
 
 def main() -> int:
-    verify_token_factory_artifacts()
-    validate_product_contracts()
-    validate_network_manifests()
-
-    validate_contract_bundles()
+    with read_launch_files(REPO_ROOT / "contracts"):
+        validate_contract_bundles()
+        verify_token_factory_artifacts()
+        validate_product_contracts()
+        validate_network_manifests()
 
     return 0
 

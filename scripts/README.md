@@ -49,18 +49,50 @@ integer and the network's transaction limit. Sync and validation compare
 registry values by JSON type. For example, write `4096` for the integer
 transition cost. A decimal such as `4096.0` changes the approved input.
 
-`launch_people.py`, `old_chain_snapshot.py`, `cutover_allocations.py` and
-`sync-mainnet-allocations.py` write each set of JSON documents in a private
-`.xian-launch-write` directory under the destination. Use regular output
-files. The scripts keep links to prior versions, or copies where hard links
-are unavailable, and restore them if publication fails or you interrupt
-it with Ctrl+C.
+### Review and install
 
-Wait for the writer to finish before reading the set. Each rename is atomic,
-but a power loss can interrupt the sequence. If the staging directory remains,
-check for another writer first. After a crash, preserve the directory and
-its `.previous` files, compare the outputs to the last reviewed copies, and
-regenerate the entire set in a clean location before using it.
+Use a fresh directory for each snapshot and cutover. Keep `snapshot.sha256.json`
+with `snapshot.json` and `snapshot_report.json`. Cutover checks both files against
+the recorded SHA-256 values when reading this set. Keep `cutover.sha256.json`
+with the four cutover documents. Compare the hashes against an independent
+run from the same approved inputs. These local checksums detect a mixed
+or damaged set. They cannot establish who approved the data.
+
+Set `CUTOVER_DIR` to that reviewed directory. From the repository root, run
+
+```bash
+python scripts/sync-mainnet-allocations.py --cutover-dir "$CUTOVER_DIR"
+python scripts/sync-mainnet-allocations.py --check --cutover-dir "$CUTOVER_DIR"
+python scripts/validate-manifests.py
+```
+
+The first command verifies all four files, installs the exact allocations
+and account registry in `contracts/`, updates the bundle and records the
+checksums there. The second verifies the review and the installed copies
+without writing. It can also check an older manual copy against a complete
+review. The report and USDC balances stay in the review directory.
+
+Ordinary sync and validation check the installed pair when checksums are
+present. Older snapshots and manually copied inputs without checksum files
+remain readable. They provide no proof that both files came from one run.
+Regenerate launch materials from original inputs for a new launch. To replace a
+review, repeat the commands with the new directory, keeping the previous set.
+
+### Interrupted writes
+
+Use a local filesystem with POSIX directory locks, atomic rename and file
+and directory sync. The launch scripts lock their input and output directories.
+A writer first makes a private `.xian-launch-write` directory durable, then
+stages and syncs the regular files and backups. It restores earlier versions
+on a handled replacement error and syncs the destination before removing
+the marker. The original filenames remain regular files. Each rename is
+atomic, so other programs that ignore the locks can see an incomplete set.
+Wait for the writer and validation before copying, packaging or deploying.
+
+If a lock is busy, wait for the other command to finish. If the marker remains,
+the launch scripts refuse to consume the directory. Preserve the directory
+and its `.previous` files for inspection. After a crash, regenerate the entire
+set in a clean location using the reviewed original inputs.
 
 ## Notes
 
